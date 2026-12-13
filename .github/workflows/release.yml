@@ -1,6 +1,10 @@
-# Builds the download zip and publishes a GitHub release whenever a version tag (v1.2.3) is pushed.
+# Builds the download zip for a release. Publish a release on GitHub (Releases > Draft a new release,
+# new tag like v1.2.3) and this attaches PoB-Compare-1.2.3.zip and the changelog notes to it.
+# Pushing a v* tag from git works too.
 name: Release
 on:
+  release:
+    types: [published]
   push:
     tags: ["v*"]
 permissions:
@@ -22,7 +26,14 @@ jobs:
           (cd dist && zip -r "../PoB-Compare-${ver}.zip" "PoB Compare")
           # release notes = this version's section of the changelog
           awk -v v="$ver" '$0 ~ "^## \\[" v "\\]" {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md > notes.md
-      - name: Publish the release
+      - name: Attach the zip (create the release if it doesn't exist yet)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "PoB-Compare-${GITHUB_REF_NAME#v}.zip" --title "PoB Compare ${GITHUB_REF_NAME#v}" --notes-file notes.md
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "PoB-Compare-${tag#v}.zip" --clobber
+            gh release edit "$tag" --title "PoB Compare ${tag#v}" --notes-file notes.md
+          else
+            gh release create "$tag" "PoB-Compare-${tag#v}.zip" --title "PoB Compare ${tag#v}" --notes-file notes.md
+          fi
