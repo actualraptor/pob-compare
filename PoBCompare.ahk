@@ -6,6 +6,7 @@ Persistent
 SetWorkingDir A_ScriptDir
 CoordMode "Mouse", "Screen"
 
+global VERSION := "1.0.0"
 global APP := "PoB Compare"
 global INI := A_ScriptDir "\settings.ini"
 global IPC := A_Temp "\PoBCompare"
@@ -136,9 +137,10 @@ SetupTray() {
 	tray.Add("Edit settings.ini", EditSettings)
 	tray.Add("Reload (apply settings)", (*) => Reload())
 	tray.Add()
+	tray.Add("About / updates (v" VERSION ")", (*) => Run("https://github.com/actualraptor/pob-compare/releases"))
 	tray.Add("Exit", (*) => ExitApp())
 	tray.Default := "Choose build..."
-	A_IconTip := APP
+	A_IconTip := APP " " VERSION
 }
 
 EditSettings(*) {

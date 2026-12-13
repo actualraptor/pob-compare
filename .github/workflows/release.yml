@@ -1,0 +1,28 @@
+# Builds the download zip and publishes a GitHub release whenever a version tag (v1.2.3) is pushed.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the download zip
+        run: |
+          ver="${GITHUB_REF_NAME#v}"
+          mkdir -p "dist/PoB Compare/engine"
+          cp PoBCompare.ahk README.md LICENSE CHANGELOG.md "dist/PoB Compare/"
+          cp engine/*.lua engine/pobengine.exe "dist/PoB Compare/engine/"
+          cp host/pobengine.c "dist/PoB Compare/engine/"
+          # Notepad-friendly line endings for the files people open by hand
+          for f in "dist/PoB Compare/"*.md "dist/PoB Compare/LICENSE"; do sed -i 's/$/\r/' "$f"; done
+          (cd dist && zip -r "../PoB-Compare-${ver}.zip" "PoB Compare")
+          # release notes = this version's section of the changelog
+          awk -v v="$ver" '$0 ~ "^## \\[" v "\\]" {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md > notes.md
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "PoB-Compare-${GITHUB_REF_NAME#v}.zip" --title "PoB Compare ${GITHUB_REF_NAME#v}" --notes-file notes.md

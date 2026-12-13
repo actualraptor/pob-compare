@@ -11,7 +11,7 @@ It runs PoB's real engine in the background, so the numbers match PoB exactly an
 
 Needs Windows 10/11, [AutoHotkey v2](https://www.autohotkey.com) and Path of Building Community (PoE2), installed normally. The game must run in *Windowed Fullscreen* or *Windowed*.
 
-1. Download this repository (Code → Download ZIP) and extract it somewhere with a plain path, e.g. `Documents\PoB Compare`.
+1. Download the latest zip from [Releases](https://github.com/actualraptor/pob-compare/releases) and extract it somewhere with a plain path, e.g. `Documents\PoB Compare`.
 2. Double-click `PoBCompare.ahk`. It finds PoB and your builds folder by itself.
 
 Windows SmartScreen may warn about `engine\pobengine.exe` because it's a small unsigned program. Its full source is `host/pobengine.c`, and you can rebuild it with `host/build.sh`.
