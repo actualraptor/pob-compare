@@ -1,0 +1,3 @@
+*.ahk text eol=crlf
+*.exe binary
+*.lua text eol=lf

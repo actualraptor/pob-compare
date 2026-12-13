@@ -1,0 +1,8 @@
+Item Class: Jewels
+Rarity: Magic
+Vivid Ruby of the Brood
+--------
+Item Level: 50
+--------
+Minions deal 12% increased Damage
+Minions have 8% increased Attack and Cast Speed

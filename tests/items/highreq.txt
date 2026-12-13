@@ -1,0 +1,14 @@
+Item Class: Sceptres
+Rarity: Rare
+Grave Song
+Rattling Sceptre
+--------
+Spirit: 100
+--------
+Requires: Level 70, 120 Str, 120 Int
+--------
+Item Level: 80
+--------
+Grants Skill: Level 18 Skeletal Warrior Minion
+--------
++4 to Level of all Minion Skills

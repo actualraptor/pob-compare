@@ -1,0 +1,16 @@
+Item Class: Helmets
+Rarity: Rare
+Dread Visage
+Brimmed Helm
+--------
+Evasion Rating: 120
+Energy Shield: 45
+--------
+Requires: Level 38
+--------
+Item Level: 50
+--------
++2 to Level of all Minion Skills
++60 to maximum Life
++35% to Fire Resistance
++22% to Chaos Resistance

@@ -1,0 +1,19 @@
+Item Class: Sceptres
+Rarity: Rare
+Doom Gnarl
+Rattling Sceptre
+--------
+Spirit: 100
+--------
+Requires: Level 40, 44 Str, 44 Int
+--------
+Sockets: S 
+--------
+Item Level: 55
+--------
+Grants Skill: Level 11 Skeletal Warrior Minion
+--------
++3 to Level of all Minion Skills
+45% increased Spirit
+Allies in your Presence deal 60% increased Damage
+Allies in your Presence have 12% increased Attack Speed

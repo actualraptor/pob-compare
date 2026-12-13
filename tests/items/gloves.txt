@@ -1,0 +1,15 @@
+Item Class: Gloves
+Rarity: Rare
+Grim Grip
+Intricate Gloves
+--------
+Energy Shield: 40
+--------
+Requires: Level 40
+--------
+Item Level: 52
+--------
++1 to Level of all Minion Skills
++45 to maximum Life
++30% to Lightning Resistance
++20% to Cold Resistance

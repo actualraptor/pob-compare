@@ -1,0 +1,9 @@
+settings.ini
+host/pobengine_linux
+engine/pobengine-error.txt
+__pycache__/
+*.pyc
+# never commit personal data
+*.xml
+Client.txt
+LatestClient.txt

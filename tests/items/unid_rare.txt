@@ -1,0 +1,11 @@
+Item Class: Body Armours
+Rarity: Rare
+Pilgrim Vestments
+--------
+Energy Shield: 60
+--------
+Requires: Level 20, 30 Int
+--------
+Item Level: 50
+--------
+Unidentified

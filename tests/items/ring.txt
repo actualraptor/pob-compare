@@ -1,0 +1,14 @@
+Item Class: Rings
+Rarity: Rare
+Gale Coil
+Ruby Ring
+--------
+Requires: Level 33
+--------
+Item Level: 45
+--------
++27% to Fire Resistance (implicit)
+--------
++52 to maximum Life
++31% to Cold Resistance
++18% to Lightning Resistance

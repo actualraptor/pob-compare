@@ -1,0 +1,11 @@
+Item Class: Rings
+Rarity: Unique
+Ruby Ring
+--------
+Requires: Level 8
+--------
+Item Level: 40
+--------
++25% to Fire Resistance (implicit)
+--------
+Unidentified
