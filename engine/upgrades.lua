@@ -143,9 +143,16 @@ local OTHER = {   -- explicit stats searched as they are: key, trade hash, label
 function U.itemStats(item)
 	local t = { fire = 0, cold = 0, lightning = 0, life = 0 }
 	if not item then return t end
+	-- runes count too (the trade site's "total" resistances include them); typed "explicit" so they add up with
+	-- explicit mods of the same stat. Plain copies: PoB's rune lines hold references that copyTable can't follow.
+	local runeLines = {}
+	for _, ml in ipairs(item.runeModLines or {}) do
+		if ml.line then runeLines[#runeLines + 1] = { line = ml.line, range = ml.range, valueScalar = ml.valueScalar } end
+	end
 	local entries = buySimilar.addModEntries(item, {
 		{ list = item.implicitModLines, type = "implicit" },
 		{ list = item.explicitModLines, type = "explicit" },
+		{ list = runeLines, type = "explicit" },
 	})
 	local byHash = {}
 	for k, h in pairs(STAT) do byHash[h] = k end
@@ -196,6 +203,20 @@ function U.link(slotName, opts)
 	local skip = { es = not needs.esBuild, accuracy = not needs.attack, attackSpeed = not needs.attack, meleeLevels = not needs.melee,
 		physAttack = not needs.attack, lightningAttack = not needs.attack, coldAttack = not needs.attack, fireAttack = not needs.attack }
 	for _, o in ipairs(OTHER) do if not skip[o[1]] then add("explicit.stat_" .. STAT[o[1]], st[o[1]], o[2]) end end
+	-- armour pieces: at least the item's main defence (energy shield only counts for ES builds), so hybrid bases
+	-- don't force the same hybrid
+	local equip = nil
+	if cur and cur.armourData and cur.base and cur.base.armour then
+		local best, key
+		for k, tk in pairs({ Armour = "ar", Evasion = "ev", EnergyShield = "es" }) do
+			local v = cur.armourData[k]
+			if v and v >= 1 and (tk ~= "es" or needs.esBuild) and (not best or v > best) then best, key = v, tk end
+		end
+		if best then
+			equip = { [key] = { min = math.floor(best) } }
+			shown[#shown + 1] = string.format("%d+ %s", math.floor(best), ({ ar = "armour", ev = "evasion", es = "energy shield" })[key])
+		end
+	end
 	local cat = CATEGORY[slotName]
 	local q = {
 		query = {
@@ -204,6 +225,7 @@ function U.link(slotName, opts)
 			filters = {
 				type_filters = { disabled = false, filters = { category = { option = cat } } },
 				req_filters = { disabled = false, filters = { lvl = { max = needs.level } } },
+				equipment_filters = equip and { disabled = false, filters = equip } or nil,
 			},
 		},
 		sort = { price = "asc" },

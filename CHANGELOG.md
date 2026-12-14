@@ -11,7 +11,8 @@ feature bumps the middle number, a fix bumps the last one.
 - The search asks for at least every stat the item has that your build uses: fire, cold and lightning resistance
   (as the trade site's totals, so implicit, explicit and all-res count together), life, and for attack builds flat
   attack damage, attack speed, accuracy and melee skill levels, plus movement speed on boots. Cheapest first,
-  only items you can level into. Untick or lower any filter on the trade site.
+  only items you can level into. Runes count toward the totals, and armour pieces also ask for at least the
+  item's main defence (Armour, Evasion, or Energy Shield for ES builds). Untick or lower any filter on the trade site.
 - With nothing hovered, the searches use your equipped items; for rings, the weaker of your two rings.
 - Nothing is bought or whispered for you, and the app makes no trade requests for this: the search opens in your
   browser.
