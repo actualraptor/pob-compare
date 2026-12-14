@@ -183,19 +183,38 @@ function U.slot(slotName, opts, http, request, compare)
 	local HOST = opts.host or "https://www.pathofexile.com/"
 	local enc = league:gsub("[^%w%-%._~]", function(c) return string.format("%%%02X", c:byte()) end)
 	add("S", "dim", label .. (cur and ("  ·  now: " .. clean(cur.name)) or "  ·  empty"))
-	local status, body, err = request(http, "search", "POST", HOST .. "api/trade2/search/poe2/" .. enc, dkjson.encode(q), opts.maxWait or 30)
-	local res = body and dkjson.decode(body)
-	-- "Query is too complex" (the limit is lower when not logged in): retry with fewer stats
-	local maxStats = opts.maxStats or 9
-	while not err and res and res.error and tostring(res.error.message or ""):lower():find("complex") and maxStats > 4 do
-		maxStats = maxStats - 2
-		local o2 = {}
-		for k, v in pairs(opts) do o2[k] = v end
-		o2.maxStats = maxStats
-		q = U.buildQuery(slotName, needs, o2)
+	local status, body, err, res
+	if U.weightTooComplex then
+		-- the full search already failed this session: go straight to the simple one (saves a rate-limited request)
+		res = { error = { message = "too complex" } }
+	else
 		status, body, err = request(http, "search", "POST", HOST .. "api/trade2/search/poe2/" .. enc, dkjson.encode(q), opts.maxWait or 30)
 		res = body and dkjson.decode(body)
 	end
+	-- "Query is too complex": logged-out searches (the app never logs in) get a much smaller budget, and a
+	-- weighted sum is expensive. Fall back to one pseudo stat (total resistances, or total life when capped),
+	-- sorted by that stat; PoB still does the real ranking of the results.
+	local function tooComplex() return not err and res and res.error and tostring(res.error.message or ""):lower():find("complex") end
+	local simple = false
+	if tooComplex() then
+		U.weightTooComplex = true
+		local _, anyGap = U.buildQuery(slotName, needs, opts)
+		local pid = anyGap and "pseudo.pseudo_total_elemental_resistance" or "pseudo.pseudo_total_life"
+		q.query.stats = { { type = "and", filters = { { id = pid, value = { min = 1 } } } } }
+		q.sort = { ["stat." .. pid] = "desc" }
+		simple = anyGap and "total elemental resistance" or "total life"
+		status, body, err = request(http, "search", "POST", HOST .. "api/trade2/search/poe2/" .. enc, dkjson.encode(q), opts.maxWait or 30)
+		res = body and dkjson.decode(body)
+	end
+	if simple and not err and res and res.error then
+		-- last resort (still too complex, or the pseudo stat isn't known): no stat filter, cheapest wearable items in the price range
+		q.query.stats = nil
+		q.sort = { price = "asc" }
+		simple = "price only"
+		status, body, err = request(http, "search", "POST", HOST .. "api/trade2/search/poe2/" .. enc, dkjson.encode(q), opts.maxWait or 30)
+		res = body and dkjson.decode(body)
+	end
+	if simple and res and not res.error then add("N", "dim", "Simple search (" .. simple .. "): the trade site's logged-out limit is too small for the full one.") end
 	if err then add("N", "bad", err) return table.concat(out, "\n") end
 	if not res or status ~= 200 then
 		add("N", "bad", "Search failed: " .. (res and res.error and res.error.message or ("HTTP " .. tostring(status))))

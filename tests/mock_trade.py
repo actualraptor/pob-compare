@@ -33,6 +33,8 @@ class H(http.server.BaseHTTPRequestHandler):
         hdr, over = self._limit('search')
         if over: return self._send(429, {'error': {'code': 3, 'message': 'Rate limit exceeded'}}, hdr)
         q = json.loads(body)
+        if sys.argv[1:] == ['complex'] and any(g.get('type') == 'weight' for g in q['query'].get('stats', [])):
+            return self._send(400, {'error': {'code': 2, 'message': 'Query is too complex. Please reduce the amount of filters used. Logging in will increase this limit.'}}, hdr)
         stats = q['query'].get('stats', [])
         need = stats[0]['value']['min'] if stats and stats[0].get('type') == 'count' else 0
         total = 0 if need >= 4 and sys.argv[1:] == ['strict'] else 37
