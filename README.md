@@ -23,7 +23,7 @@ Windows SmartScreen may warn about `engine\pobengine.exe` because it's a small u
 |---|---|
 | F2 | Compare the hovered item with your build. Stays open until you click ×; drag it anywhere. |
 | F3 | Price check the hovered item. Tick/edit the filters and press *Search again*. |
-| F4 | Find upgrades on the trade site for every gear slot, ranked by PoB. Price cap: `[upgrades] max_price` / `currency` in settings.ini (default 10 exalted). |
+| F4 | Find upgrades on the trade site, ranked by PoB: hover a piece of gear for just that slot, or press it elsewhere for every slot. Price cap: `[upgrades] max_price` / `currency` in settings.ini (default 10 exalted). |
 | Ctrl+F2 | Choose the build to compare against, or *Auto* (the character you're playing, matched from the game log). |
 | Ctrl+Shift+F2 | Compare item text already on the clipboard (trade site, Discord). |
 

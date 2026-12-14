@@ -6,7 +6,10 @@ feature bumps the middle number, a fix bumps the last one.
 ## [1.1.0] - 2026-12-14
 
 ### Upgrade finder (F4)
-- Searches the trade site for helmet, body armour, gloves, boots, amulet, rings and belt, one slot at a time.
+- Hover a helmet, body armour, gloves, boots, amulet, ring or belt and press F4 to search just that slot; press it
+  anywhere else to search every gear slot, one at a time.
+- Searches stay within the trade site's logged-out complexity limit (at most 9 weighted stats; fewer and a retry
+  if the site still says the query is too complex).
 - Each search is a weighted sum built from your build: resistances you are short on weigh most (all-res counts for
   all three), then life (or energy shield for ES builds), chaos resistance, and for attack builds flat attack
   damage, attack speed, accuracy and melee skill levels where those roll. Only items you can wear (level and

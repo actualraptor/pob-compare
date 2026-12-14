@@ -57,41 +57,34 @@ end
 
 -- weighted-sum search: the trade site sorts listings by the sum, so the first page is the best fit
 function U.buildQuery(slotName, needs, opts)
-	local f = {}
-	local function w(id, weight, implicitToo)
-		if weight and weight > 0 then
-			f[#f + 1] = { id = "explicit.stat_" .. id, value = { weight = weight } }
-			if implicitToo then f[#f + 1] = { id = "implicit.stat_" .. id, value = { weight = weight } } end
-		end
-	end
+	-- logged-out trade searches have a low complexity limit: keep it to the ~10 stats that matter most here
+	local cand = {}
+	local function w(id, weight, kind) if weight and weight > 0 then cand[#cand + 1] = { id = (kind or "explicit") .. ".stat_" .. id, weight = weight } end end
+	local jewellery = slotName == "Ring 1" or slotName == "Amulet" or slotName == "Belt"
 	local rw = {}
 	local anyGap = false
 	for _, k in ipairs({ "fire", "cold", "lightning" }) do
 		rw[k] = needs.res[k] > 0 and 1 or 0.1
 		if needs.res[k] > 0 then anyGap = true end
-		w(STAT[k], rw[k], true)
+		w(STAT[k], rw[k])
 	end
-	w(STAT.allEle, rw.fire + rw.cold + rw.lightning, true)
-	w(STAT.chaos, needs.chaosGap > 0 and 0.25 or 0, true)
+	w(STAT.allEle, rw.fire + rw.cold + rw.lightning)
 	if needs.esBuild then w(STAT.es, 0.5); w(STAT.life, 0.2) else w(STAT.life, 0.5) end
 	if needs.attack then
-		local jewelleryOrGloves = slotName == "Ring 1" or slotName == "Amulet" or slotName == "Gloves"
-		if jewelleryOrGloves then
-			w(STAT.physAttack, 1.5); w(STAT.fireAttack, 0.8); w(STAT.coldAttack, 0.8); w(STAT.lightningAttack, 0.8)
-			w(STAT.accuracy, 0.03)
-		end
+		if slotName == "Ring 1" or slotName == "Gloves" then w(STAT.physAttack, 1.5) end
 		if slotName == "Gloves" or slotName == "Ring 1" then w(STAT.attackSpeed, 1.5) end
 		if needs.melee and (slotName == "Gloves" or slotName == "Amulet") then w(STAT.meleeLevels, 12) end
 	end
+	-- ring implicits (Ruby/Sapphire/Topaz/Prismatic) carry resistances too
+	if slotName == "Ring 1" then
+		for _, k in ipairs({ "fire", "cold", "lightning" }) do if needs.res[k] > 0 then w(STAT[k], rw[k], "implicit") end end
+	end
+	local f = {}
+	for i = 1, math.min(#cand, opts.maxStats or 9) do f[#f + 1] = { id = cand[i].id, value = { weight = cand[i].weight } } end
 	local filters = {
-		type_filters = { disabled = false, filters = { category = { option = CATEGORY[slotName] }, rarity = { option = "nonunique" } } },
+		type_filters = { disabled = false, filters = { category = { option = CATEGORY[slotName] } } },
 		req_filters = { disabled = false, filters = { lvl = { max = needs.level } } },
 	}
-	-- attribute requirements you can meet (with a little slack: your current item may give some of them)
-	local slack = opts.attrSlack or 10
-	filters.req_filters.filters.str = { max = needs.str + slack }
-	filters.req_filters.filters.dex = { max = needs.dex + slack }
-	filters.req_filters.filters.int = { max = needs.int + slack }
 	if opts.maxPrice and opts.maxPrice > 0 then
 		filters.trade_filters = { disabled = false, filters = { price = { option = opts.currency or "exalted", max = opts.maxPrice } } }
 	end
@@ -192,14 +185,25 @@ function U.slot(slotName, opts, http, request, compare)
 	add("S", "dim", label .. (cur and ("  ·  now: " .. clean(cur.name)) or "  ·  empty"))
 	local status, body, err = request(http, "search", "POST", HOST .. "api/trade2/search/poe2/" .. enc, dkjson.encode(q), opts.maxWait or 30)
 	local res = body and dkjson.decode(body)
-	if err then add("L", "bad", err, "", "") return table.concat(out, "\n") end
+	-- "Query is too complex" (the limit is lower when not logged in): retry with fewer stats
+	local maxStats = opts.maxStats or 9
+	while not err and res and res.error and tostring(res.error.message or ""):lower():find("complex") and maxStats > 4 do
+		maxStats = maxStats - 2
+		local o2 = {}
+		for k, v in pairs(opts) do o2[k] = v end
+		o2.maxStats = maxStats
+		q = U.buildQuery(slotName, needs, o2)
+		status, body, err = request(http, "search", "POST", HOST .. "api/trade2/search/poe2/" .. enc, dkjson.encode(q), opts.maxWait or 30)
+		res = body and dkjson.decode(body)
+	end
+	if err then add("N", "bad", err) return table.concat(out, "\n") end
 	if not res or status ~= 200 then
-		add("L", "bad", "Search failed: " .. (res and res.error and res.error.message or ("HTTP " .. tostring(status))), "", "")
+		add("N", "bad", "Search failed: " .. (res and res.error and res.error.message or ("HTTP " .. tostring(status))))
 		return table.concat(out, "\n")
 	end
 	local link = HOST .. "trade2/search/poe2/" .. enc .. "/" .. tostring(res.id)
 	if not res.result or #res.result == 0 then
-		add("L", "dim", "Nothing listed in your price range.", "", "")
+		add("N", "dim", "Nothing listed in your price range.")
 		add("U", "good", "Open search on the trade site", link)
 		return table.concat(out, "\n")
 	end
@@ -208,7 +212,7 @@ function U.slot(slotName, opts, http, request, compare)
 	local fStatus, fBody, fErr = request(http, "fetch", "GET", HOST .. "api/trade2/fetch/" .. table.concat(ids, ",") .. "?query=" .. res.id, nil, opts.maxWait or 30)
 	local fres = fBody and dkjson.decode(fBody)
 	if fErr or not fres or not fres.result then
-		add("L", "bad", fErr or ("Couldn't read the listings (HTTP " .. tostring(fStatus) .. ")."), "", "")
+		add("N", "bad", fErr or ("Couldn't read the listings (HTTP " .. tostring(fStatus) .. ")."))
 		add("U", "good", "Open search on the trade site", link)
 		return table.concat(out, "\n")
 	end
@@ -243,7 +247,7 @@ function U.slot(slotName, opts, http, request, compare)
 		return a.amount < b.amount
 	end)
 	if #cands == 0 then
-		add("L", "dim", string.format("No upgrade among the %d best matches.", #ids), "", "")
+		add("N", "dim", string.format("No upgrade among the %d best matches.", #ids))
 	end
 	local RAR = { NORMAL = "normal", MAGIC = "magic", RARE = "rare", UNIQUE = "unique" }
 	for i = 1, math.min(opts.show or 3, #cands) do

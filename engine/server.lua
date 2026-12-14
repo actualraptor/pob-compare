@@ -238,8 +238,7 @@ local function handle(req)
 			lines[#lines + 1] = "N\tdim\t" .. (#gaps > 0 and ("Resistances: " .. table.concat(gaps, ", ") .. ". Searching for those first, then life and damage.") or "Resistances are capped: searching for life and damage.")
 			lines[#lines + 1] = string.format("N\tdim\t%s  ·  up to %s %s  ·  ranked by PoB", league, tostring(req.maxprice or "?"), req.currency or "exalted")
 		end
-		if req.slot == "Helmet" then lines[#lines + 1] = "C\ttitle\tArmour"
-		elseif req.slot == "Amulet" then lines[#lines + 1] = "C\ttitle\tJewellery" end
+		if req.col and req.col ~= "" then lines[#lines + 1] = "C\ttitle\t" .. req.col end
 		local t0 = os.clock()
 		local http = req.mockhttp and req.mockhttp ~= "" and function(m, u, b) return curlHttp(m, req.mockhttp .. u:gsub("^https://www%.pathofexile%.com", ""), b) end or curlHttp
 		local r = UPG.slot(req.slot or "", {

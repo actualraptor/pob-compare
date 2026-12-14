@@ -388,11 +388,25 @@ FindUpgrades(*) {
 FindUpgradesRun() {
 	static SLOTS := ["Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Belt"]
 	static LABELS := Map("Ring 1", "Rings")
+	static COLS := Map("Helmet", "Armour", "Amulet", "Jewellery")
+	static CLASS_SLOT := Map("Helmets", "Helmet", "Body Armours", "Body Armour", "Gloves", "Gloves", "Boots", "Boots"
+		, "Amulets", "Amulet", "Rings", "Ring 1", "Belts", "Belt")
 	MouseGetPos &mx, &my
+	; hovering a piece of gear: search just that slot; otherwise every slot
+	slots := SLOTS, single := false
+	if WinActive("ahk_group PoE") {
+		text := CopyHoveredItem()
+		if text != "" && RegExMatch(text, "Item Class: ([^\r\n]+)", &m) && CLASS_SLOT.Has(m[1]) {
+			slots := [CLASS_SLOT[m[1]]]
+			single := true
+		}
+	}
 	acc := "", pos := 0
-	for i, slot in SLOTS {
-		ToolTip APP ": searching trade for " (LABELS.Has(slot) ? LABELS[slot] : slot) " (" i "/" SLOTS.Length ")..."
-		extra := "slot=" slot "`nmaxprice=" UpgradeMaxPrice "`ncurrency=" UpgradeCurrency "`n" (i = 1 ? "first=1`n" : "")
+	for i, slot in slots {
+		label := LABELS.Has(slot) ? LABELS[slot] : slot
+		ToolTip APP ": searching trade for " label (single ? "" : " (" i "/" slots.Length ")") "..."
+		col := single ? label : (COLS.Has(slot) ? COLS[slot] : "")
+		extra := "slot=" slot "`nmaxprice=" UpgradeMaxPrice "`ncurrency=" UpgradeCurrency "`ncol=" col "`n" (i = 1 ? "first=1`n" : "")
 		resp := Request("upgrade", "", extra, 120000)
 		if i = 1 && SubStr(resp, 1, 2) = "E`t" {
 			ToolTip
