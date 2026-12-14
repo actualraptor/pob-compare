@@ -3,6 +3,19 @@
 All notable changes to PoB Compare. Versions follow [semantic versioning](https://semver.org): a new
 feature bumps the middle number, a fix bumps the last one.
 
+## [1.1.0] - 2026-12-14
+
+### Upgrade finder (F4)
+- Searches the trade site for helmet, body armour, gloves, boots, amulet, rings and belt, one slot at a time.
+- Each search is a weighted sum built from your build: resistances you are short on weigh most (all-res counts for
+  all three), then life (or energy shield for ES builds), chaos resistance, and for attack builds flat attack
+  damage, attack speed, accuracy and melee skill levels where those roll. Only items you can wear (level and
+  attributes) within your price cap.
+- The 10 best matches per slot are run through PoB; the 3 best real upgrades are shown with price, resistance and
+  life change and DPS change. Rings are tried in both ring slots.
+- "Copy whisper to clipboard" for each find, and a link to the full search on the trade site.
+- Settings: `[keys] upgrades`, `[upgrades] max_price`, `[upgrades] currency`.
+
 ## [1.0.0] - 2026-12-13
 
 First release.

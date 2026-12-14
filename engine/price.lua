@@ -56,6 +56,8 @@ local function request(http, kind, method, url, body, maxWaitSec)
 	return status, resp, nil
 end
 
+P.request = request
+
 local function itemNameLines(itemText)
 	local lines = {}
 	for l in (itemText:gsub("\r\n", "\n") .. "\n"):gmatch("(.-)\n") do lines[#lines + 1] = l end

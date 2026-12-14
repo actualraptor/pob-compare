@@ -2,6 +2,11 @@
 import json, time, sys, http.server, urllib.parse
 LOG = open('/tmp/mock_trade.log', 'a')
 hits = {'search': [], 'fetch': []}
+LAST = {'cat': ''}
+RARE = {
+ 'accessory.ring': ('Sapphire Ring', ['+20% to [Cold|Cold] [Resistances|Resistance]'], [['+30% to [Fire|Fire] [Resistances|Resistance]', '+25% to [Lightning|Lightning] [Resistances|Resistance]', '+45 to maximum [Life|Life]'], ['Adds 5 to 9 [Physical|Physical] Damage to Attacks', '+12% to [Fire|Fire] [Resistances|Resistance]'], ['+10% to all [ElementalDamage|Elemental] [Resistances|Resistances]', '+30 to maximum Mana']]),
+ 'armour.helmet': ('Soldier Greathelm', [], [['+60 to [Armour|Armour]', '+50 to maximum [Life|Life]', '+28% to [Cold|Cold] [Resistances|Resistance]', '+22% to [Lightning|Lightning] [Resistances|Resistance]'], ['+15% to [Fire|Fire] [Resistances|Resistance]', '+20 to maximum [Life|Life]']]),
+}
 LIMITS = {'search': (5, 10, 60), 'fetch': (12, 4, 10)}   # requests : window s : timeout s
 ZERO_FIRST = {'n': 0}
 class H(http.server.BaseHTTPRequestHandler):
@@ -31,6 +36,8 @@ class H(http.server.BaseHTTPRequestHandler):
         stats = q['query'].get('stats', [])
         need = stats[0]['value']['min'] if stats and stats[0].get('type') == 'count' else 0
         total = 0 if need >= 4 and sys.argv[1:] == ['strict'] else 37
+        cat = (((q['query'].get('filters') or {}).get('type_filters') or {}).get('filters') or {}).get('category', {}).get('option', '')
+        LAST['cat'] = cat
         self._send(200, {'id': 'Ab3xYz9', 'complexity': 9, 'result': [f'hash{i}' for i in range(min(total, 100))], 'total': total}, hdr)
     def do_GET(self):
         LOG.write(f'FETCH {self.path}\n'); LOG.flush()
@@ -43,8 +50,15 @@ class H(http.server.BaseHTTPRequestHandler):
             a, c = prices[i % len(prices)]
             res.append({'id': h, 'listing': {'method': 'psapi', 'indexed': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - 3600 * (i + 1))),
                         'account': {'name': f'Seller{i}#1234', 'online': {'league': 'Conquerors of Wraeclast'}},
-                        'price': {'type': '~price', 'amount': a, 'currency': c}},
-                        'item': {'ilvl': 60 + i, 'name': 'Test', 'typeLine': 'Ruby Ring'}})
+                        'price': {'type': '~price', 'amount': a, 'currency': c},
+                        'whisper': f'@Seller{i} Hi, I would like to buy your item listed for {a} {c}'},
+                        'item': mock_item(i)})
         self._send(200, {'result': res}, hdr)
     def log_message(self, *a): pass
+def mock_item(i):
+    base, impl, sets = RARE.get(LAST['cat'], ('Ruby Ring', [], [['+20% to [Fire|Fire] [Resistances|Resistance]']]))
+    it = {'ilvl': 30 + i, 'name': f'Doom Loop {i}', 'typeLine': base, 'baseType': base, 'rarity': 'Rare', 'frameType': 2,
+          'requirements': [{'name': '[Level|Level]', 'values': [['20', 0]]}], 'implicitMods': impl, 'explicitMods': sets[i % len(sets)]}
+    if base == 'Soldier Greathelm': it['properties'] = [{'name': '[Quality|Quality]', 'values': [['+10%', 1]]}, {'name': '[Armour|Armour]', 'values': [['150', 1]]}]
+    return it
 http.server.ThreadingHTTPServer(('127.0.0.1', 8765), H).serve_forever()

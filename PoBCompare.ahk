@@ -6,7 +6,7 @@ Persistent
 SetWorkingDir A_ScriptDir
 CoordMode "Mouse", "Screen"
 
-global VERSION := "1.0.0"
+global VERSION := "1.1.0"
 global APP := "PoB Compare"
 global INI := A_ScriptDir "\settings.ini"
 global IPC := A_Temp "\PoBCompare"
@@ -28,6 +28,9 @@ global KeyCompare := IniRead(INI, "keys", "compare", "F2")
 global KeyPicker := IniRead(INI, "keys", "picker", "^F2")
 global KeyClipboard := IniRead(INI, "keys", "clipboard", "^+F2")
 global KeyPrice := IniRead(INI, "keys", "price", "F3")
+global KeyUpgrades := IniRead(INI, "keys", "upgrades", "F4")
+global UpgradeMaxPrice := IniRead(INI, "upgrades", "max_price", "10")
+global UpgradeCurrency := IniRead(INI, "upgrades", "currency", "exalted")
 global TradeLeague := IniRead(INI, "trade", "league", "")
 global TradeStatus := IniRead(INI, "trade", "status", "available")
 global Quality20 := IniRead(INI, "options", "quality20", "0")
@@ -49,13 +52,14 @@ HotIfWinActive "ahk_group PoE"
 Hotkey KeyCompare, CompareHovered
 Hotkey KeyPrice, PriceHovered
 HotIf
+Hotkey KeyUpgrades, FindUpgrades
 Hotkey KeyPicker, ShowPicker
 Hotkey KeyClipboard, CompareClipboard
 OnExit StopEngine
 OnMessage 0x201, OverlayDrag   ; left mouse down: drag the compare window
 OnMessage 0x232, (*) => RememberOverlayPos()   ; WM_EXITSIZEMOVE: drag finished
 StartEngine()
-TrayTip "Hover an item and press " KeyCompare " to compare, " KeyPrice " for prices.  " KeyPicker " picks the build.", APP
+TrayTip "Hover an item and press " KeyCompare " to compare, " KeyPrice " for prices. " KeyUpgrades " finds upgrades.  " KeyPicker " picks the build.", APP
 return
 
 ; ---------------------------------------------------------------- setup
@@ -131,6 +135,7 @@ SetupTray() {
 	tray.Add("Choose build...", ShowPicker)
 	tray.Add("Open Path of Building", OpenPoB)
 	tray.Add()
+	tray.Add("Find upgrades on trade (" KeyUpgrades ")", FindUpgrades)
 	tray.Add("Compare item on clipboard", CompareClipboard)
 	tray.Add("Restart engine", RestartEngine)
 	tray.Add("Show engine log", (*) => FileExist(IPC "\engine.log") ? Run('notepad.exe "' IPC '\engine.log"') : MsgBox("No log yet.", APP))
@@ -149,6 +154,9 @@ EditSettings(*) {
 		IniWrite KeyPicker, INI, "keys", "picker"
 		IniWrite KeyClipboard, INI, "keys", "clipboard"
 		IniWrite KeyPrice, INI, "keys", "price"
+		IniWrite KeyUpgrades, INI, "keys", "upgrades"
+		IniWrite UpgradeMaxPrice, INI, "upgrades", "max_price"
+		IniWrite UpgradeCurrency, INI, "upgrades", "currency"
 		IniWrite TradeLeague, INI, "trade", "league"
 		IniWrite TradeStatus, INI, "trade", "status"
 		IniWrite Quality20, INI, "options", "quality20"
@@ -237,20 +245,20 @@ WaitEngineReady(timeoutMs := 45000) {
 	}
 }
 
-Request(cmd, item := "", extra := "") {
+Request(cmd, item := "", extra := "", timeoutMs := 20000) {
 	global ReqId
 	err := WaitEngineReady()
 	if err != ""
 		return err
 	ReqId += 1
 	body := "id=" ReqId "`ncmd=" cmd "`n"
-	if cmd = "compare" || cmd = "price" {
+	if cmd = "compare" || cmd = "price" || cmd = "upgrade" {
 		if ActiveBuild = "auto" || !FileExist(ActiveBuild)
 			body .= "build=auto`n"
 		else
 			body .= "build=" ActiveBuild "`nstamp=" FileGetTime(ActiveBuild, "M") "`n"
 		body .= "quality20=" Quality20 "`n"
-		if cmd = "price"
+		if cmd = "price" || cmd = "upgrade"
 			body .= "league=" TradeLeague "`nstatus=" TradeStatus "`n"
 	}
 	logs := FindGameLogs()
@@ -259,7 +267,7 @@ Request(cmd, item := "", extra := "") {
 			if FileExist(logs "\" name)
 				body .= "log=" logs "\" name "`n"
 	}
-	if cmd = "builds" || ((cmd = "compare" || cmd = "price") && (ActiveBuild = "auto" || !FileExist(ActiveBuild))) {
+	if cmd = "builds" || ((cmd = "compare" || cmd = "price" || cmd = "upgrade") && (ActiveBuild = "auto" || !FileExist(ActiveBuild))) {
 		loop files BuildsDir "\*.xml", "R"
 			body .= "file=" A_LoopFileFullPath "|" A_LoopFileTimeModified "`n"
 	}
@@ -280,7 +288,7 @@ Request(cmd, item := "", extra := "") {
 					return SubStr(txt, nl + 1)
 			}
 		}
-		if A_TickCount - start > 20000
+		if A_TickCount - start > timeoutMs
 			return "E`tbad`tNo answer from the engine. Tray menu: Restart engine."
 		if EnginePid && !ProcessExist(EnginePid)
 			return "E`tbad`tThe engine stopped. Tray menu: Show engine log."
@@ -358,7 +366,49 @@ PriceResearch(*) {
 }
 
 OpenLink(url, *) {
+	if SubStr(url, 1, 4) != "http" {
+		; not a web link: a trade whisper to paste in game chat
+		A_Clipboard := url
+		Flash("Whisper copied. Paste it in game chat (Enter, Ctrl+V).")
+		return
+	}
 	try Run url
+}
+
+; search the trade site slot by slot for items that fill the build's gaps; results ranked by PoB
+FindUpgrades(*) {
+	global Sticky
+	wasSticky := Sticky
+	Sticky := true     ; the result list has links: it always stays open until you click ×
+	try FindUpgradesRun()
+	ToolTip
+	Sticky := wasSticky
+}
+
+FindUpgradesRun() {
+	static SLOTS := ["Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Belt"]
+	static LABELS := Map("Ring 1", "Rings")
+	MouseGetPos &mx, &my
+	acc := "", pos := 0
+	for i, slot in SLOTS {
+		ToolTip APP ": searching trade for " (LABELS.Has(slot) ? LABELS[slot] : slot) " (" i "/" SLOTS.Length ")..."
+		extra := "slot=" slot "`nmaxprice=" UpgradeMaxPrice "`ncurrency=" UpgradeCurrency "`n" (i = 1 ? "first=1`n" : "")
+		resp := Request("upgrade", "", extra, 120000)
+		if i = 1 && SubStr(resp, 1, 2) = "E`t" {
+			ToolTip
+			ShowOverlay(resp, mx, my, false)
+			return
+		}
+		acc .= (acc = "" ? "" : "`n") resp
+		if OverlayGui {
+			try {
+				WinGetPos &wx, &wy, , , OverlayGui.Hwnd
+				pos := [wx, wy]
+			}
+		}
+		ShowOverlay(acc, mx, my, false, "", pos)
+	}
+	ToolTip
 }
 
 CompareClipboard(*) {

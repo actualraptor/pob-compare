@@ -25,6 +25,7 @@ if not ok then
 end
 local C = dofile(ENGINE .. "/compare.lua")
 local PRICE = dofile(ENGINE .. "/price.lua")
+local UPG = dofile(ENGINE .. "/upgrades.lua")
 
 -- HTTP through curl (built into Windows 10/11 as curl.exe). Settings go in a config file so nothing in
 -- the URL is touched by the command shell. The engine's console is hidden, so no window flashes.
@@ -142,6 +143,33 @@ local function freshnessWarnings(info)
 	return w
 end
 
+-- pick the build (auto or chosen) and make sure it is loaded; returns info or nil, error
+local function selectBuild(req)
+	local info
+	if req.build == "auto" then
+		local list = listBuilds(req)
+		info = pickAuto(list)
+		if not info then return nil, "No PoB builds found. Pick your Builds folder in the tray menu." end
+		req.build, req.stamp = info.path, info.stamp
+	else
+		local list = listBuilds({ files = { { path = req.build, stamp = req.stamp } }, logs = req.logs })
+		info = list[1] or { path = req.build, name = req.build }
+	end
+	local bok, berr = ensureBuild(req.build, req.stamp)
+	if not bok then return nil, berr end
+	return info
+end
+
+-- the trade league: settings.ini, else the league the PoB build was imported from
+local function leagueFor(req, info)
+	if req.league and req.league ~= "" then return req.league end
+	local p = info and info.path or (req.build ~= "auto" and req.build)
+	if p then
+		local f = io.open(p, "rb")
+		if f then local s = f:read("*a"); f:close(); return s:match('<Import [^>]*lastLeague="([^"]+)"') end
+	end
+end
+
 local function handle(req)
 	if req.cmd == "ping" then return "N\tdim\tpong" end
 	if req.cmd == "builds" then
@@ -156,18 +184,8 @@ local function handle(req)
 		return table.concat(lines, "\n")
 	end
 	if req.cmd == "compare" then
-		local info
-		if req.build == "auto" then
-			local list = listBuilds(req)
-			info = pickAuto(list)
-			if not info then return "E\tbad\tNo PoB builds found. Pick your Builds folder in the tray menu." end
-			req.build, req.stamp = info.path, info.stamp
-		else
-			local list = listBuilds({ files = { { path = req.build, stamp = req.stamp } }, logs = req.logs })
-			info = list[1]
-		end
-		local bok, berr = ensureBuild(req.build, req.stamp)
-		if not bok then return "E\tbad\t" .. berr end
+		local info, berr = selectBuild(req)
+		if not info then return "E\tbad\t" .. berr end
 		local t0 = os.clock()
 		local res = C.compare(req.item or "", { quality20 = req.quality20 == "1" })
 		local ms = math.floor((os.clock() - t0) * 1000)
@@ -203,6 +221,35 @@ local function handle(req)
 			req.mockhttp and req.mockhttp ~= "" and function(m, u, b) return curlHttp(m, req.mockhttp .. u:gsub("^https://www%.pathofexile%.com", ""), b) end or curlHttp)
 		log("price check in %.2fs", os.clock() - t0)
 		return r
+	end
+	if req.cmd == "upgrade" then
+		local info, berr = selectBuild(req)
+		if not info then return "E\tbad\t" .. berr end
+		local league = leagueFor(req, info) or "Standard"
+		if league:lower():find("ssf") or league:lower():find("solo self") then
+			return "E\tbad\tYour build is in an SSF league, which has no trade. Set [trade] league= in settings.ini."
+		end
+		local lines = {}
+		if req.first == "1" then
+			local n = UPG.needs()
+			local gaps = {}
+			for _, k in ipairs({ "fire", "cold", "lightning" }) do if n.res[k] > 0 then gaps[#gaps + 1] = string.format("%s %d%% short", k, math.floor(n.res[k] + 0.5)) end end
+			lines[#lines + 1] = "H\ttitle\tUpgrades for " .. tostring(info.name or "build") .. "  ·  level " .. tostring(build.characterLevel)
+			lines[#lines + 1] = "N\tdim\t" .. (#gaps > 0 and ("Resistances: " .. table.concat(gaps, ", ") .. ". Searching for those first, then life and damage.") or "Resistances are capped: searching for life and damage.")
+			lines[#lines + 1] = string.format("N\tdim\t%s  ·  up to %s %s  ·  ranked by PoB", league, tostring(req.maxprice or "?"), req.currency or "exalted")
+		end
+		if req.slot == "Helmet" then lines[#lines + 1] = "C\ttitle\tArmour"
+		elseif req.slot == "Amulet" then lines[#lines + 1] = "C\ttitle\tJewellery" end
+		local t0 = os.clock()
+		local http = req.mockhttp and req.mockhttp ~= "" and function(m, u, b) return curlHttp(m, req.mockhttp .. u:gsub("^https://www%.pathofexile%.com", ""), b) end or curlHttp
+		local r = UPG.slot(req.slot or "", {
+			league = league, status = req.status ~= "" and req.status or nil,
+			maxPrice = tonumber(req.maxprice or ""), currency = req.currency ~= "" and req.currency or nil,
+			maxWait = tonumber(req.maxwait or "") or 30,
+		}, http, PRICE.request, C.compare)
+		log("upgrade %s in %.2fs", tostring(req.slot), os.clock() - t0)
+		lines[#lines + 1] = r
+		return table.concat(lines, "\n")
 	end
 	if req.cmd == "quit" then return "N\tdim\tbye" end
 	return "E\tbad\tunknown command " .. tostring(req.cmd)
