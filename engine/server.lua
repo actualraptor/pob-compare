@@ -233,7 +233,7 @@ local function handle(req)
 		local lines = {
 			"H\ttitle\tUpgrade searches for " .. tostring(info.name or "build") .. "  ·  level " .. tostring(build.characterLevel),
 			"N\tdim\t" .. (#gaps > 0 and ("Resistances: " .. table.concat(gaps, ", ") .. " (PoB counts the endgame penalty).") or "Resistances are capped."),
-			"N\tdim\tEach link shows items that beat what you wear (weighted: missing resistances, life" .. (n.attack and ", attack damage" or "") .. "), cheapest first. You need to be logged in on the trade site.",
+			"N\tdim\tEach search asks for at least every resistance, life and damage stat your item has, cheapest first. Untick or lower any filter on the trade site.",
 		}
 		local slots = {}
 		if req.slot and req.slot ~= "" then slots = { req.slot } else for _, s in ipairs(UPG.SLOTS) do slots[#slots + 1] = s.slot end end
@@ -241,7 +241,12 @@ local function handle(req)
 			if #slots > 1 and sn == "Helmet" then lines[#lines + 1] = "C\ttitle\tArmour" end
 			if #slots > 1 and sn == "Amulet" then lines[#lines + 1] = "C\ttitle\tJewellery" end
 			if #slots == 1 then lines[#lines + 1] = "C\ttitle\tSearch" end
-			local ok, r = pcall(UPG.slotLines, sn, { league = league })
+			local hovered
+			if #slots == 1 and req.item and req.item:find("Rarity:") then
+				local iok, it = pcall(function() return new("Item"):Item(req.item:gsub("\r\n", "\n")) end)
+				if iok and it and it.base then hovered = it end
+			end
+			local ok, r = pcall(UPG.slotLines, sn, { league = league, item = hovered })
 			lines[#lines + 1] = ok and r or ("N\tbad\t" .. sn .. ": " .. tostring(r):gsub("[\r\n\t]", " "))
 		end
 		return table.concat(lines, "\n")

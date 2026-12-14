@@ -372,20 +372,20 @@ FindUpgrades(*) {
 	static CLASS_SLOT := Map("Helmets", "Helmet", "Body Armours", "Body Armour", "Gloves", "Gloves", "Boots", "Boots"
 		, "Amulets", "Amulet", "Rings", "Ring 1", "Belts", "Belt")
 	MouseGetPos &mx, &my
-	slot := ""
+	slot := "", text := ""
 	if WinActive("ahk_group PoE") {
 		text := CopyHoveredItem()
 		if text != "" && RegExMatch(text, "Item Class: ([^\r\n]+)", &m) && CLASS_SLOT.Has(m[1])
 			slot := CLASS_SLOT[m[1]]
 	}
-	resp := Request("upgrade", "", slot != "" ? "slot=" slot "`n" : "")
+	resp := Request("upgrade", slot != "" ? text : "", slot != "" ? "slot=" slot "`n" : "")
 	if slot != "" && SubStr(resp, 1, 2) != "E`t" {
 		; one slot: open the search straight away
 		for line in StrSplit(resp, "`n", "`r") {
 			p := StrSplit(line, "`t")
 			if p.Length >= 4 && p[1] = "U" {
 				try Run p[4]
-				Flash("Opened the trade search for items better than yours.")
+				Flash("Opened a trade search for items with at least this item's stats.")
 				return
 			}
 		}

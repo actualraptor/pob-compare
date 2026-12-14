@@ -131,43 +131,88 @@ function U.itemScore(item, weights)
 	return score
 end
 
--- the search link for one slot; returns url, info
+-- the stats of an item that matter to the build, combined the way the trade site's pseudo stats add them up
+local PSEUDO = { fire = "pseudo.pseudo_total_fire_resistance", cold = "pseudo.pseudo_total_cold_resistance",
+	lightning = "pseudo.pseudo_total_lightning_resistance", life = "pseudo.pseudo_total_life" }
+local OTHER = {   -- explicit stats searched as they are: key, trade hash, label
+	{ "physAttack", "physical damage to attacks" }, { "lightningAttack", "lightning damage to attacks" },
+	{ "coldAttack", "cold damage to attacks" }, { "fireAttack", "fire damage to attacks" },
+	{ "attackSpeed", "attack speed" }, { "meleeLevels", "melee skill levels" }, { "moveSpeed", "movement speed" },
+	{ "chaos", "chaos resistance" }, { "accuracy", "accuracy" }, { "es", "energy shield" },
+}
+function U.itemStats(item)
+	local t = { fire = 0, cold = 0, lightning = 0, life = 0 }
+	if not item then return t end
+	local entries = buySimilar.addModEntries(item, {
+		{ list = item.implicitModLines, type = "implicit" },
+		{ list = item.explicitModLines, type = "explicit" },
+	})
+	local byHash = {}
+	for k, h in pairs(STAT) do byHash[h] = k end
+	for _, e in ipairs(entries) do
+		if e.value and not e.isOption then
+			local v = e.invert and -e.value or e.value
+			for _, id in ipairs(e.tradeIds or {}) do
+				local key = byHash[id:match("stat_(%d+)$") or ""]
+				if key then
+					if key == "allEle" then t.fire, t.cold, t.lightning = t.fire + v, t.cold + v, t.lightning + v
+					else t[key] = (t[key] or 0) + v end
+					break
+				end
+			end
+		end
+	end
+	return t
+end
+
+-- the search link for one slot: at least every stat your item has that the build uses (resistances add up
+-- implicit, explicit and all-res like the trade site's "total" stats), cheapest first; returns url, info
 function U.link(slotName, opts)
 	opts = opts or {}
 	local needs = U.needs()
-	local q = U.buildQuery(slotName, needs, { maxStats = 30, minWeight = 1 })
-	-- implicit versions of the resistances too (ring bases, Amber/Jade/Lapis amulets, belts)
-	local extra = {}
-	for _, f in ipairs(q.query.stats[1].filters) do
-		local hash = f.id:match("^explicit%.stat_(%d+)$")
-		if hash and (hash == STAT.fire or hash == STAT.cold or hash == STAT.lightning or hash == STAT.allEle or hash == STAT.life) then
-			extra[#extra + 1] = { id = "implicit.stat_" .. hash, value = { weight = f.value.weight } }
-		end
-	end
-	local seen = {}
-	for _, f in ipairs(q.query.stats[1].filters) do seen[f.id] = true end
-	for _, f in ipairs(extra) do if not seen[f.id] then q.query.stats[1].filters[#q.query.stats[1].filters + 1] = f; seen[f.id] = true end end
-	local weights = weightMap(q)
-	-- what you wear now; for rings, the weaker of the two (that's the one to replace)
 	local itemsTab = build.itemsTab
 	local function equipped(sn) local sl = itemsTab.slots[sn] return sl and itemsTab.items[sl.selItemId] end
-	local cur, curScore = equipped(slotName), nil
-	curScore = U.itemScore(cur, weights)
-	if slotName == "Ring 1" then
-		local r2 = equipped("Ring 2")
-		local s2 = U.itemScore(r2, weights)
-		if r2 and (not cur or s2 < curScore) then cur, curScore = r2, s2 end
+	local cur = opts.item
+	if not cur then
+		cur = equipped(slotName)
+		if slotName == "Ring 1" then
+			-- the weaker ring is the one to replace: fewer of the stats we search for
+			local r2 = equipped("Ring 2")
+			local function total(it) local s = U.itemStats(it) local n = 0 for _, v in pairs(s) do n = n + v end return n end
+			if r2 and (not cur or total(r2) < total(cur)) then cur = r2 end
+		end
 	end
-	local minScore = math.floor(curScore * (1 + (opts.margin or 0.1)) + 1)
-	q.query.stats[1].value = { min = minScore }
-	q.query.filters.trade_filters = nil
-	q.sort = { price = "asc" }
+	local st = U.itemStats(cur)
+	local filters, shown = {}, {}
+	local function add(id, v, label)
+		if v and v >= 1 then
+			local mn = math.floor(v)
+			filters[#filters + 1] = { id = id, value = { min = mn } }
+			shown[#shown + 1] = string.format("%d+ %s", mn, label)
+		end
+	end
+	add(PSEUDO.fire, st.fire, "fire res"); add(PSEUDO.cold, st.cold, "cold res"); add(PSEUDO.lightning, st.lightning, "lightning res")
+	add(PSEUDO.life, st.life, "life")
+	local skip = { es = not needs.esBuild, accuracy = not needs.attack, attackSpeed = not needs.attack, meleeLevels = not needs.melee,
+		physAttack = not needs.attack, lightningAttack = not needs.attack, coldAttack = not needs.attack, fireAttack = not needs.attack }
+	for _, o in ipairs(OTHER) do if not skip[o[1]] then add("explicit.stat_" .. STAT[o[1]], st[o[1]], o[2]) end end
+	local cat = CATEGORY[slotName]
+	local q = {
+		query = {
+			status = { option = "available" },
+			stats = { { type = "and", filters = filters } },
+			filters = {
+				type_filters = { disabled = false, filters = { category = { option = cat } } },
+				req_filters = { disabled = false, filters = { lvl = { max = needs.level } } },
+			},
+		},
+		sort = { price = "asc" },
+	}
 	local league = opts.league or "Standard"
 	local enc = league:gsub("[^%w%-%._~]", function(c) return string.format("%%%02X", c:byte()) end)
-	local json = dkjson.encode(q)
-	local qenc = json:gsub("[^%w%-%._~]", function(c) return string.format("%%%02X", c:byte()) end)
+	local qenc = dkjson.encode(q):gsub("[^%w%-%._~]", function(c) return string.format("%%%02X", c:byte()) end)
 	local url = "https://www.pathofexile.com/trade2/search/poe2/" .. enc .. "?q=" .. qenc
-	return url, { current = cur and cur.name, score = curScore, min = minScore, stats = #q.query.stats[1].filters }
+	return url, { current = cur and cur.name, shown = shown }
 end
 
 -- display lines for one slot
@@ -177,7 +222,7 @@ function U.slotLines(slotName, opts)
 	local url, info = U.link(slotName, opts)
 	local out = {}
 	out[#out + 1] = table.concat({ "S", "dim", clean(label .. (info.current and ("  ·  now: " .. info.current) or "  ·  empty")) }, "\t")
-	out[#out + 1] = table.concat({ "N", "dim", string.format("Your item scores %s; search asks for %d+, cheapest first.", fmt(info.score), info.min) }, "\t")
+	out[#out + 1] = table.concat({ "N", "dim", #info.shown > 0 and ("At least: " .. table.concat(info.shown, ", ")) or "Your item has none of the searched stats: any item of this type." }, "\t")
 	out[#out + 1] = table.concat({ "U", "good", "Open " .. label:lower() .. " search in browser", url }, "\t")
 	return table.concat(out, "\n"), url, info
 end

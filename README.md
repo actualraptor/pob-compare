@@ -3,7 +3,7 @@
 An in-game overlay for **Path of Exile 2** that answers two questions about the item under your cursor:
 
 - **F2: is it an upgrade?** Compares the item against your [Path of Building](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) build using PoB's own calculation engine: DPS of every skill (minion skills too), Life / ES / Spirit / Mana, resistances after equipping, attributes, requirements you can't meet, and PoB's list of other changes. Rings show both ring slots side by side.
-- **F4: what should I buy?** Opens a trade-site search for items that beat what you wear in that slot: a weighted sum of the stats your build wants (resistances you are short on, life, attack damage for attack builds) with the minimum set to your equipped item's score, cheapest first. Hover a piece of gear for that slot, or press it anywhere for a list of searches for every gear slot.
+- **F4: what should I buy?** Hover a piece of gear and press F4: a trade search opens in your browser for items with at least that item's resistances, life and damage stats (and movement speed on boots), cheapest first. Press it anywhere else for a list of searches based on everything you wear.
 - **F3: what is it worth?** Price check through the official trade site: a suggested price, the 10 cheapest similar listings in your league, editable search filters (tick mods, set minimums, base type, item level, defences) and a link to the same search on the trade site.
 
 It runs PoB's real engine in the background, so the numbers match PoB exactly and stay current whenever PoB updates. It never changes your builds, your PoB install or the game.
@@ -23,7 +23,7 @@ Windows SmartScreen may warn about `engine\pobengine.exe` because it's a small u
 |---|---|
 | F2 | Compare the hovered item with your build. Stays open until you click ×; drag it anywhere. |
 | F3 | Price check the hovered item. Tick/edit the filters and press *Search again*. |
-| F4 | Trade search for items better than yours: hover gear to open that slot's search in your browser, or press it elsewhere for a list of all slots. Be logged in on the trade site (weighted searches are too big for logged-out use). |
+| F4 | Trade search for items with at least the hovered item's stats (resistances, life, damage), opened in your browser; elsewhere, a list of searches for every gear slot. |
 | Ctrl+F2 | Choose the build to compare against, or *Auto* (the character you're playing, matched from the game log). |
 | Ctrl+Shift+F2 | Compare item text already on the clipboard (trade site, Discord). |
 

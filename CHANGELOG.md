@@ -8,13 +8,13 @@ feature bumps the middle number, a fix bumps the last one.
 ### Upgrade searches (F4)
 - Hover a helmet, body armour, gloves, boots, amulet, ring or belt and press F4: your browser opens a trade search
   for items that beat what you wear in that slot. Press F4 anywhere else for a list of searches for every slot.
-- The search is a weighted sum of what your build wants: resistances you are short on weigh most (all-res counts
-  for all three), then life (energy shield for ES builds) and chaos resistance, and for attack builds flat attack
-  damage, attack speed, accuracy and melee skill levels where those roll. Its minimum is your equipped item's
-  score (+10%), so every listing is an upgrade on those stats; cheapest first, only items you can level into.
-- For rings the search beats the weaker of your two rings.
+- The search asks for at least every stat the item has that your build uses: fire, cold and lightning resistance
+  (as the trade site's totals, so implicit, explicit and all-res count together), life, and for attack builds flat
+  attack damage, attack speed, accuracy and melee skill levels, plus movement speed on boots. Cheapest first,
+  only items you can level into. Untick or lower any filter on the trade site.
+- With nothing hovered, the searches use your equipped items; for rings, the weaker of your two rings.
 - Nothing is bought or whispered for you, and the app makes no trade requests for this: the search opens in your
-  browser, where you are logged in (logged-out weighted searches are rejected as too complex).
+  browser.
 - Setting: `[keys] upgrades` (default F4).
 
 ## [1.0.0] - 2026-12-13
