@@ -1,7 +1,7 @@
--- PoB Compare: upgrade finder. For each gear slot, searches the trade site for items that fill the build's
--- gaps (uncapped resistances first, then life and attack damage), fetches the best-weighted listings,
--- runs every listing through PoB's calculator (compare.lua) and ranks them by what they actually do.
--- HTTP and rate limits are shared with price.lua (PRICE.request).
+-- PoB Compare: upgrade search links. For a gear slot, builds a trade-site search (opened in your browser, where
+-- you are logged in) for items that beat what you wear: a weighted sum of the stats your build wants
+-- (uncapped resistances first, life, and attack damage for attack builds), with the minimum set to the score of
+-- your equipped item, cheapest first. No trade API calls: nothing to whisper, no rate limits.
 local dkjson = require("dkjson")
 local U = {}
 
@@ -25,7 +25,7 @@ local STAT = {
 	fire = "3372524247", cold = "4220027924", lightning = "1671376347", allEle = "2901986750", chaos = "2923486259",
 	life = "3299347043", es = "3489782002",
 	physAttack = "3032590688", fireAttack = "1573130764", coldAttack = "4067062424", lightningAttack = "1754445556",
-	attackSpeed = "681332047", accuracy = "803737631", meleeLevels = "9187492",
+	attackSpeed = "681332047", moveSpeed = "2250533757", accuracy = "803737631", meleeLevels = "9187492",
 }
 
 local function clean(t) return (tostring(t or ""):gsub("%^x%x%x%x%x%x%x", ""):gsub("%^%d", ""):gsub("[\t\r\n]", " ")) end
@@ -71,10 +71,17 @@ function U.buildQuery(slotName, needs, opts)
 	w(STAT.allEle, rw.fire + rw.cold + rw.lightning)
 	if needs.esBuild then w(STAT.es, 0.5); w(STAT.life, 0.2) else w(STAT.life, 0.5) end
 	if needs.attack then
+		local dmgSlot = slotName == "Ring 1" or slotName == "Gloves" or slotName == "Amulet"
 		if slotName == "Ring 1" or slotName == "Gloves" then w(STAT.physAttack, 1.5) end
 		if slotName == "Gloves" or slotName == "Ring 1" then w(STAT.attackSpeed, 1.5) end
 		if needs.melee and (slotName == "Gloves" or slotName == "Amulet") then w(STAT.meleeLevels, 12) end
+		if dmgSlot then
+			w(STAT.lightningAttack, 0.8); w(STAT.coldAttack, 0.8); w(STAT.fireAttack, 0.8)
+			w(STAT.accuracy, 0.03)
+		end
 	end
+	w(STAT.chaos, needs.chaosGap > 0 and 0.25 or 0)
+	if slotName == "Boots" then w(STAT.moveSpeed, 2) end
 	-- ring implicits (Ruby/Sapphire/Topaz/Prismatic) carry resistances too
 	if slotName == "Ring 1" then
 		for _, k in ipairs({ "fire", "cold", "lightning" }) do if needs.res[k] > 0 then w(STAT[k], rw[k], "implicit") end end
@@ -96,193 +103,83 @@ function U.buildQuery(slotName, needs, opts)
 	return q, anyGap
 end
 
--- trade listing JSON -> item text PoB can parse (same layout as PoB's own TradeQueryRequests)
-local function modText(m)
-	if type(m) == "table" then
-		local s = ""
-		for flag, on in pairs(m.flags or {}) do if on then s = s .. "{" .. flag .. "}" end end
-		return s .. escapeGGGString(m.description or "")
-	end
-	return escapeGGGString(tostring(m))
-end
-function U.itemText(item)
-	local L = {}
-	local function add(s) L[#L + 1] = s end
-	local props = {}
-	for _, p in ipairs(item.properties or {}) do
-		local name = escapeGGGString(p.name or "")
-		if p.values and p.values[1] then props[name] = p.values[1][1] end
-	end
-	local rarity = item.rarity
-	if not rarity then rarity = ({ [0] = "Normal", [1] = "Magic", [2] = "Rare", [3] = "Unique" })[item.frameType or 2] end
-	add("Rarity: " .. tostring(rarity))
-	if item.name and item.name ~= "" then add(escapeGGGString(item.name)) end
-	add(escapeGGGString(item.typeLine or item.baseType or ""))
-	if props["Charm Slots"] then add("Charm Slots: " .. props["Charm Slots"]) end
-	if props["Spirit"] then add("Spirit: " .. props["Spirit"]) end
-	if props["Armour"] then add("Armour: " .. props["Armour"]) end
-	if props["Evasion Rating"] then add("Evasion: " .. props["Evasion Rating"]) end
-	if props["Energy Shield"] then add("Energy Shield: " .. props["Energy Shield"]) end
-	if item.ilvl then add("Item Level: " .. item.ilvl) end
-	if props["Quality"] then add("Quality: " .. tostring(props["Quality"]):gsub("[^%d]", "")) end
-	if item.sockets and #item.sockets > 0 then
-		local s = {}
-		for _ in ipairs(item.sockets) do s[#s + 1] = "S" end
-		add("Sockets: " .. table.concat(s, " "))
-	end
-	for _, r in ipairs(item.requirements or {}) do
-		if escapeGGGString(r.name or "") == "Level" and r.values and r.values[1] then add("LevelReq: " .. r.values[1][1]) end
-	end
-	local ench, rune, impl = item.enchantMods or {}, item.runeMods or {}, item.implicitMods or {}
-	add("Implicits: " .. (#ench + #rune + #impl))
-	for _, m in ipairs(ench) do add("{enchant}" .. modText(m)) end
-	for _, m in ipairs(rune) do add("{enchant}{rune}" .. modText(m)) end
-	for _, m in ipairs(impl) do add(modText(m)) end
-	for _, key in ipairs({ "fracturedMods", "explicitMods", "desecratedMods", "craftedMods" }) do
-		for _, m in ipairs(item[key] or {}) do add(modText(m)) end
-	end
-	if item.mirrored then add("Mirrored") end
-	if item.corrupted then add("Corrupted") end
-	return table.concat(L, "\n")
+
+-- trade-stat weights as a map: "explicit.stat_123" -> weight
+local function weightMap(q)
+	local m = {}
+	for _, f in ipairs(q.query.stats[1].filters) do m[f.id] = f.value.weight end
+	return m
 end
 
--- one candidate's value, from compare.lua's result for its best slot
-local function rate(entry)
-	local by = {}
-	for _, st in ipairs(entry.stats or {}) do by[st.key] = st end
-	local function d(k) local s = by[k] return s and (s.after - s.before) or 0 end
-	local resGain = d("FireResist") + d("ColdResist") + d("LightningResist")
-	local main
-	for _, s in ipairs(entry.skills or {}) do if s.main then main = s end end
-	main = main or (entry.skills or {})[1]
-	local dpsPct = main and main.pct or 0
-	local score = resGain + 0.3 * d("Life") + 0.3 * d("EnergyShield") + 1.5 * dpsPct + 0.25 * d("ChaosResist")
-	return {
-		score = score, res = resGain, life = d("Life"), es = d("EnergyShield"), chaos = d("ChaosResist"),
-		dpsPct = dpsPct, skill = main and main.name, move = d("MovementSpeedMod"),
-	}
-end
-
-local function currencyShort(c)
-	return ({ exalted = "ex", divine = "div", chaos = "c", regal = "regal", alch = "alch", annul = "annul", aug = "aug", transmute = "transm" })[c] or tostring(c or "?")
-end
-
--- search one slot; returns display lines (view.lua format)
-function U.slot(slotName, opts, http, request, compare)
-	opts = opts or {}
-	local out = {}
-	local function add(...) local t = { ... } for i = 1, #t do t[i] = clean(t[i]) end out[#out + 1] = table.concat(t, "\t") end
-	local label = slotName
-	for _, s in ipairs(U.SLOTS) do if s.slot == slotName then label = s.label end end
-	if not CATEGORY[slotName] then add("E", "bad", "Can't search slot " .. slotName) return table.concat(out, "\n") end
-	local itemsTab = build.itemsTab
-	local cur = itemsTab.slots[slotName] and itemsTab.items[itemsTab.slots[slotName].selItemId]
-	local needs = U.needs()
-	local q = U.buildQuery(slotName, needs, opts)
-	local league = opts.league or "Standard"
-	local HOST = opts.host or "https://www.pathofexile.com/"
-	local enc = league:gsub("[^%w%-%._~]", function(c) return string.format("%%%02X", c:byte()) end)
-	add("S", "dim", label .. (cur and ("  ·  now: " .. clean(cur.name)) or "  ·  empty"))
-	local status, body, err, res
-	if U.weightTooComplex then
-		-- the full search already failed this session: go straight to the simple one (saves a rate-limited request)
-		res = { error = { message = "too complex" } }
-	else
-		status, body, err = request(http, "search", "POST", HOST .. "api/trade2/search/poe2/" .. enc, dkjson.encode(q), opts.maxWait or 30)
-		res = body and dkjson.decode(body)
-	end
-	-- "Query is too complex": logged-out searches (the app never logs in) get a much smaller budget, and a
-	-- weighted sum is expensive. Fall back to one pseudo stat (total resistances, or total life when capped),
-	-- sorted by that stat; PoB still does the real ranking of the results.
-	local function tooComplex() return not err and res and res.error and tostring(res.error.message or ""):lower():find("complex") end
-	local simple = false
-	if tooComplex() then
-		U.weightTooComplex = true
-		local _, anyGap = U.buildQuery(slotName, needs, opts)
-		local pid = anyGap and "pseudo.pseudo_total_elemental_resistance" or "pseudo.pseudo_total_life"
-		q.query.stats = { { type = "and", filters = { { id = pid, value = { min = 1 } } } } }
-		q.sort = { ["stat." .. pid] = "desc" }
-		simple = anyGap and "total elemental resistance" or "total life"
-		status, body, err = request(http, "search", "POST", HOST .. "api/trade2/search/poe2/" .. enc, dkjson.encode(q), opts.maxWait or 30)
-		res = body and dkjson.decode(body)
-	end
-	if simple and not err and res and res.error then
-		-- last resort (still too complex, or the pseudo stat isn't known): no stat filter, cheapest wearable items in the price range
-		q.query.stats = nil
-		q.sort = { price = "asc" }
-		simple = "price only"
-		status, body, err = request(http, "search", "POST", HOST .. "api/trade2/search/poe2/" .. enc, dkjson.encode(q), opts.maxWait or 30)
-		res = body and dkjson.decode(body)
-	end
-	if simple and res and not res.error then add("N", "dim", "Simple search (" .. simple .. "): the trade site's logged-out limit is too small for the full one.") end
-	if err then add("N", "bad", err) return table.concat(out, "\n") end
-	if not res or status ~= 200 then
-		add("N", "bad", "Search failed: " .. (res and res.error and res.error.message or ("HTTP " .. tostring(status))))
-		return table.concat(out, "\n")
-	end
-	local link = HOST .. "trade2/search/poe2/" .. enc .. "/" .. tostring(res.id)
-	if not res.result or #res.result == 0 then
-		add("N", "dim", "Nothing listed in your price range.")
-		add("U", "good", "Open search on the trade site", link)
-		return table.concat(out, "\n")
-	end
-	local ids = {}
-	for i = 1, math.min(opts.fetch or 10, #res.result) do ids[#ids + 1] = res.result[i] end
-	local fStatus, fBody, fErr = request(http, "fetch", "GET", HOST .. "api/trade2/fetch/" .. table.concat(ids, ",") .. "?query=" .. res.id, nil, opts.maxWait or 30)
-	local fres = fBody and dkjson.decode(fBody)
-	if fErr or not fres or not fres.result then
-		add("N", "bad", fErr or ("Couldn't read the listings (HTTP " .. tostring(fStatus) .. ")."))
-		add("U", "good", "Open search on the trade site", link)
-		return table.concat(out, "\n")
-	end
-	local cands = {}
-	for _, r in ipairs(fres.result) do
-		if r and r.item and r.listing then
-			local text = U.itemText(r.item)
-			local ok, cmp = pcall(compare, text, {})
-			if ok and cmp and cmp.slots and #cmp.slots > 0 then
-				local best
-				for _, e in ipairs(cmp.slots) do
-					if #(e.requirements or {}) == 0 then
-						local rt = rate(e)
-						rt.slot = e.slot
-						if not best or rt.score > best.score then best = rt end
-					end
-				end
-				if best and best.score > (opts.minScore or 1) then
-					local p = r.listing.price or {}
-					best.name = (r.item.name and r.item.name ~= "" and (escapeGGGString(r.item.name) .. ", ") or "") .. escapeGGGString(r.item.typeLine or "")
-					best.rarity = (cmp.item and cmp.item.rarity) or "RARE"
-					best.amount = (p.amount or 1e9) * (p.currency == "divine" and 100 or 1)
-					best.price = p.amount and (fmt(p.amount) .. " " .. currencyShort(p.currency)) or "no price"
-					best.whisper = r.listing.whisper
-					cands[#cands + 1] = best
-				end
+-- weighted score of an equipped item with the same weights the search uses
+local buySimilar = LoadModule("Classes/CompareBuySimilar")
+function U.itemScore(item, weights)
+	if not item then return 0 end
+	local entries = buySimilar.addModEntries(item, {
+		{ list = item.implicitModLines, type = "implicit" },
+		{ list = item.explicitModLines, type = "explicit" },
+	})
+	local score = 0
+	for _, e in ipairs(entries) do
+		for _, id in ipairs(e.tradeIds or {}) do
+			if weights[id] and e.value and not e.isOption then
+				score = score + weights[id] * (e.invert and -e.value or e.value)
+				break
 			end
 		end
 	end
-	table.sort(cands, function(a, b)
-		if math.abs(a.score - b.score) > 0.5 then return a.score > b.score end
-		return a.amount < b.amount
-	end)
-	if #cands == 0 then
-		add("N", "dim", string.format("No upgrade among the %d best matches.", #ids))
+	return score
+end
+
+-- the search link for one slot; returns url, info
+function U.link(slotName, opts)
+	opts = opts or {}
+	local needs = U.needs()
+	local q = U.buildQuery(slotName, needs, { maxStats = 30, minWeight = 1 })
+	-- implicit versions of the resistances too (ring bases, Amber/Jade/Lapis amulets, belts)
+	local extra = {}
+	for _, f in ipairs(q.query.stats[1].filters) do
+		local hash = f.id:match("^explicit%.stat_(%d+)$")
+		if hash and (hash == STAT.fire or hash == STAT.cold or hash == STAT.lightning or hash == STAT.allEle or hash == STAT.life) then
+			extra[#extra + 1] = { id = "implicit.stat_" .. hash, value = { weight = f.value.weight } }
+		end
 	end
-	local RAR = { NORMAL = "normal", MAGIC = "magic", RARE = "rare", UNIQUE = "unique" }
-	for i = 1, math.min(opts.show or 3, #cands) do
-		local c = cands[i]
-		local gains = {}
-		if math.abs(c.res) >= 1 then gains[#gains + 1] = string.format("%+d res", math.floor(c.res + 0.5)) end
-		if math.abs(c.life) >= 1 then gains[#gains + 1] = string.format("%+d life", math.floor(c.life + 0.5)) end
-		if math.abs(c.es) >= 1 then gains[#gains + 1] = string.format("%+d ES", math.floor(c.es + 0.5)) end
-		if math.abs(c.chaos) >= 1 then gains[#gains + 1] = string.format("%+d chaos", math.floor(c.chaos + 0.5)) end
-		add("N", RAR[c.rarity] or "text", string.format("%d. %s%s", i, c.name, (label == "Rings" and c.slot) and ("  (" .. c.slot .. ")") or ""))
-		local dps = (math.abs(c.dpsPct) >= 0.1) and string.format("%+.1f%% DPS", c.dpsPct) or ""
-		add("L", c.dpsPct < -0.1 and "bad" or "good", c.price, table.concat(gains, ", "), dps)
-		if c.whisper then add("U", "good", "Copy whisper to clipboard", c.whisper) end
+	local seen = {}
+	for _, f in ipairs(q.query.stats[1].filters) do seen[f.id] = true end
+	for _, f in ipairs(extra) do if not seen[f.id] then q.query.stats[1].filters[#q.query.stats[1].filters + 1] = f; seen[f.id] = true end end
+	local weights = weightMap(q)
+	-- what you wear now; for rings, the weaker of the two (that's the one to replace)
+	local itemsTab = build.itemsTab
+	local function equipped(sn) local sl = itemsTab.slots[sn] return sl and itemsTab.items[sl.selItemId] end
+	local cur, curScore = equipped(slotName), nil
+	curScore = U.itemScore(cur, weights)
+	if slotName == "Ring 1" then
+		local r2 = equipped("Ring 2")
+		local s2 = U.itemScore(r2, weights)
+		if r2 and (not cur or s2 < curScore) then cur, curScore = r2, s2 end
 	end
-	add("U", "good", "Open search on the trade site", link)
-	return table.concat(out, "\n")
+	local minScore = math.floor(curScore * (1 + (opts.margin or 0.1)) + 1)
+	q.query.stats[1].value = { min = minScore }
+	q.query.filters.trade_filters = nil
+	q.sort = { price = "asc" }
+	local league = opts.league or "Standard"
+	local enc = league:gsub("[^%w%-%._~]", function(c) return string.format("%%%02X", c:byte()) end)
+	local json = dkjson.encode(q)
+	local qenc = json:gsub("[^%w%-%._~]", function(c) return string.format("%%%02X", c:byte()) end)
+	local url = "https://www.pathofexile.com/trade2/search/poe2/" .. enc .. "?q=" .. qenc
+	return url, { current = cur and cur.name, score = curScore, min = minScore, stats = #q.query.stats[1].filters }
+end
+
+-- display lines for one slot
+function U.slotLines(slotName, opts)
+	local label = slotName
+	for _, s in ipairs(U.SLOTS) do if s.slot == slotName then label = s.label end end
+	local url, info = U.link(slotName, opts)
+	local out = {}
+	out[#out + 1] = table.concat({ "S", "dim", clean(label .. (info.current and ("  ·  now: " .. info.current) or "  ·  empty")) }, "\t")
+	out[#out + 1] = table.concat({ "N", "dim", string.format("Your item scores %s; search asks for %d+, cheapest first.", fmt(info.score), info.min) }, "\t")
+	out[#out + 1] = table.concat({ "U", "good", "Open " .. label:lower() .. " search in browser", url }, "\t")
+	return table.concat(out, "\n"), url, info
 end
 
 return U

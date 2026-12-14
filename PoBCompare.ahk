@@ -29,8 +29,6 @@ global KeyPicker := IniRead(INI, "keys", "picker", "^F2")
 global KeyClipboard := IniRead(INI, "keys", "clipboard", "^+F2")
 global KeyPrice := IniRead(INI, "keys", "price", "F3")
 global KeyUpgrades := IniRead(INI, "keys", "upgrades", "F4")
-global UpgradeMaxPrice := IniRead(INI, "upgrades", "max_price", "10")
-global UpgradeCurrency := IniRead(INI, "upgrades", "currency", "exalted")
 global TradeLeague := IniRead(INI, "trade", "league", "")
 global TradeStatus := IniRead(INI, "trade", "status", "available")
 global Quality20 := IniRead(INI, "options", "quality20", "0")
@@ -135,7 +133,7 @@ SetupTray() {
 	tray.Add("Choose build...", ShowPicker)
 	tray.Add("Open Path of Building", OpenPoB)
 	tray.Add()
-	tray.Add("Find upgrades on trade (" KeyUpgrades ")", FindUpgrades)
+	tray.Add("Trade searches for upgrades (" KeyUpgrades ")", FindUpgrades)
 	tray.Add("Compare item on clipboard", CompareClipboard)
 	tray.Add("Restart engine", RestartEngine)
 	tray.Add("Show engine log", (*) => FileExist(IPC "\engine.log") ? Run('notepad.exe "' IPC '\engine.log"') : MsgBox("No log yet.", APP))
@@ -155,8 +153,6 @@ EditSettings(*) {
 		IniWrite KeyClipboard, INI, "keys", "clipboard"
 		IniWrite KeyPrice, INI, "keys", "price"
 		IniWrite KeyUpgrades, INI, "keys", "upgrades"
-		IniWrite UpgradeMaxPrice, INI, "upgrades", "max_price"
-		IniWrite UpgradeCurrency, INI, "upgrades", "currency"
 		IniWrite TradeLeague, INI, "trade", "league"
 		IniWrite TradeStatus, INI, "trade", "status"
 		IniWrite Quality20, INI, "options", "quality20"
@@ -366,63 +362,38 @@ PriceResearch(*) {
 }
 
 OpenLink(url, *) {
-	if SubStr(url, 1, 4) != "http" {
-		; not a web link: a trade whisper to paste in game chat
-		A_Clipboard := url
-		Flash("Whisper copied. Paste it in game chat (Enter, Ctrl+V).")
-		return
-	}
 	try Run url
 }
 
-; search the trade site slot by slot for items that fill the build's gaps; results ranked by PoB
+; trade searches for items that beat what you wear, opened in your browser (where you are logged in).
+; Hover a piece of gear: opens the search for that slot. Anywhere else: a list with a search per slot.
 FindUpgrades(*) {
 	global Sticky
-	wasSticky := Sticky
-	Sticky := true     ; the result list has links: it always stays open until you click ×
-	try FindUpgradesRun()
-	ToolTip
-	Sticky := wasSticky
-}
-
-FindUpgradesRun() {
-	static SLOTS := ["Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Belt"]
-	static LABELS := Map("Ring 1", "Rings")
-	static COLS := Map("Helmet", "Armour", "Amulet", "Jewellery")
 	static CLASS_SLOT := Map("Helmets", "Helmet", "Body Armours", "Body Armour", "Gloves", "Gloves", "Boots", "Boots"
 		, "Amulets", "Amulet", "Rings", "Ring 1", "Belts", "Belt")
 	MouseGetPos &mx, &my
-	; hovering a piece of gear: search just that slot; otherwise every slot
-	slots := SLOTS, single := false
+	slot := ""
 	if WinActive("ahk_group PoE") {
 		text := CopyHoveredItem()
-		if text != "" && RegExMatch(text, "Item Class: ([^\r\n]+)", &m) && CLASS_SLOT.Has(m[1]) {
-			slots := [CLASS_SLOT[m[1]]]
-			single := true
-		}
+		if text != "" && RegExMatch(text, "Item Class: ([^\r\n]+)", &m) && CLASS_SLOT.Has(m[1])
+			slot := CLASS_SLOT[m[1]]
 	}
-	acc := "", pos := 0
-	for i, slot in slots {
-		label := LABELS.Has(slot) ? LABELS[slot] : slot
-		ToolTip APP ": searching trade for " label (single ? "" : " (" i "/" slots.Length ")") "..."
-		col := single ? label : (COLS.Has(slot) ? COLS[slot] : "")
-		extra := "slot=" slot "`nmaxprice=" UpgradeMaxPrice "`ncurrency=" UpgradeCurrency "`ncol=" col "`n" (i = 1 ? "first=1`n" : "")
-		resp := Request("upgrade", "", extra, 120000)
-		if i = 1 && SubStr(resp, 1, 2) = "E`t" {
-			ToolTip
-			ShowOverlay(resp, mx, my, false)
-			return
-		}
-		acc .= (acc = "" ? "" : "`n") resp
-		if OverlayGui {
-			try {
-				WinGetPos &wx, &wy, , , OverlayGui.Hwnd
-				pos := [wx, wy]
+	resp := Request("upgrade", "", slot != "" ? "slot=" slot "`n" : "")
+	if slot != "" && SubStr(resp, 1, 2) != "E`t" {
+		; one slot: open the search straight away
+		for line in StrSplit(resp, "`n", "`r") {
+			p := StrSplit(line, "`t")
+			if p.Length >= 4 && p[1] = "U" {
+				try Run p[4]
+				Flash("Opened the trade search for items better than yours.")
+				return
 			}
 		}
-		ShowOverlay(acc, mx, my, false, "", pos)
 	}
-	ToolTip
+	wasSticky := Sticky
+	Sticky := true     ; the list has links: it stays open until you click ×
+	try ShowOverlay(resp, mx, my, false)
+	Sticky := wasSticky
 }
 
 CompareClipboard(*) {

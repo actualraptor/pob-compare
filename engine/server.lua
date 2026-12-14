@@ -223,31 +223,27 @@ local function handle(req)
 		return r
 	end
 	if req.cmd == "upgrade" then
+		-- search links for the browser: one slot (req.slot) or every gear slot
 		local info, berr = selectBuild(req)
 		if not info then return "E\tbad\t" .. berr end
 		local league = leagueFor(req, info) or "Standard"
-		if league:lower():find("ssf") or league:lower():find("solo self") then
-			return "E\tbad\tYour build is in an SSF league, which has no trade. Set [trade] league= in settings.ini."
+		local n = UPG.needs()
+		local gaps = {}
+		for _, k in ipairs({ "fire", "cold", "lightning" }) do if n.res[k] > 0 then gaps[#gaps + 1] = string.format("%s %d%% short", k, math.floor(n.res[k] + 0.5)) end end
+		local lines = {
+			"H\ttitle\tUpgrade searches for " .. tostring(info.name or "build") .. "  ·  level " .. tostring(build.characterLevel),
+			"N\tdim\t" .. (#gaps > 0 and ("Resistances: " .. table.concat(gaps, ", ") .. " (PoB counts the endgame penalty).") or "Resistances are capped."),
+			"N\tdim\tEach link shows items that beat what you wear (weighted: missing resistances, life" .. (n.attack and ", attack damage" or "") .. "), cheapest first. You need to be logged in on the trade site.",
+		}
+		local slots = {}
+		if req.slot and req.slot ~= "" then slots = { req.slot } else for _, s in ipairs(UPG.SLOTS) do slots[#slots + 1] = s.slot end end
+		for _, sn in ipairs(slots) do
+			if #slots > 1 and sn == "Helmet" then lines[#lines + 1] = "C\ttitle\tArmour" end
+			if #slots > 1 and sn == "Amulet" then lines[#lines + 1] = "C\ttitle\tJewellery" end
+			if #slots == 1 then lines[#lines + 1] = "C\ttitle\tSearch" end
+			local ok, r = pcall(UPG.slotLines, sn, { league = league })
+			lines[#lines + 1] = ok and r or ("N\tbad\t" .. sn .. ": " .. tostring(r):gsub("[\r\n\t]", " "))
 		end
-		local lines = {}
-		if req.first == "1" then
-			local n = UPG.needs()
-			local gaps = {}
-			for _, k in ipairs({ "fire", "cold", "lightning" }) do if n.res[k] > 0 then gaps[#gaps + 1] = string.format("%s %d%% short", k, math.floor(n.res[k] + 0.5)) end end
-			lines[#lines + 1] = "H\ttitle\tUpgrades for " .. tostring(info.name or "build") .. "  ·  level " .. tostring(build.characterLevel)
-			lines[#lines + 1] = "N\tdim\t" .. (#gaps > 0 and ("Resistances: " .. table.concat(gaps, ", ") .. ". Searching for those first, then life and damage.") or "Resistances are capped: searching for life and damage.")
-			lines[#lines + 1] = string.format("N\tdim\t%s  ·  up to %s %s  ·  ranked by PoB", league, tostring(req.maxprice or "?"), req.currency or "exalted")
-		end
-		if req.col and req.col ~= "" then lines[#lines + 1] = "C\ttitle\t" .. req.col end
-		local t0 = os.clock()
-		local http = req.mockhttp and req.mockhttp ~= "" and function(m, u, b) return curlHttp(m, req.mockhttp .. u:gsub("^https://www%.pathofexile%.com", ""), b) end or curlHttp
-		local r = UPG.slot(req.slot or "", {
-			league = league, status = req.status ~= "" and req.status or nil,
-			maxPrice = tonumber(req.maxprice or ""), currency = req.currency ~= "" and req.currency or nil,
-			maxWait = tonumber(req.maxwait or "") or 30,
-		}, http, PRICE.request, C.compare)
-		log("upgrade %s in %.2fs", tostring(req.slot), os.clock() - t0)
-		lines[#lines + 1] = r
 		return table.concat(lines, "\n")
 	end
 	if req.cmd == "quit" then return "N\tdim\tbye" end
