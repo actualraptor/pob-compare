@@ -6,7 +6,7 @@ Persistent
 SetWorkingDir A_ScriptDir
 CoordMode "Mouse", "Screen"
 
-global VERSION := "1.0.0"
+global VERSION := "1.1.0"
 global APP := "PoB Compare"
 global INI := A_ScriptDir "\settings.ini"
 global IPC := A_Temp "\PoBCompare"

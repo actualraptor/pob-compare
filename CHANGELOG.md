@@ -3,6 +3,13 @@
 All notable changes to PoB Compare. Versions follow [semantic versioning](https://semver.org): a new
 feature bumps the middle number, a fix bumps the last one.
 
+## [1.1.0] - 2026-12-15
+
+### Price check (F3)
+- New tick box "Level requirement at most": only finds items with the same or a lower level
+  requirement (low-level items with good rolls are worth more). Off by default, pre-filled with the
+  item's own requirement from the game text; works for rares, magic items and uniques.
+
 ## [1.0.0] - 2026-12-13
 
 First release.
