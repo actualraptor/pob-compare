@@ -197,6 +197,7 @@ local function handle(req)
 			popts.sel = sel
 			popts.base = req.base == "1"
 			popts.ilvlOn, popts.ilvl = req.ilvlon == "1", tonumber(req.ilvl or "")
+			popts.lvlOn, popts.lvl = req.lvlon == "1", tonumber(req.lvl or "")
 			popts.defOn, popts.def = req.defon == "1", tonumber(req.def or "")
 		end
 		local r = PRICE.check(req.item or "", popts,

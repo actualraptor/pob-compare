@@ -133,12 +133,25 @@ function P.buildQuery(itemText, opts, relax)
 		info.need, info.of = need, #filters
 	end
 	local ilvl = tonumber(itemText:match("Item Level: (%d+)"))
+	-- level requirement as the game reports it ("Requires: Level 28 (unmet), 23 Int"), else PoB's number
+	local reqLvl = tonumber(itemText:match("Requires:? Level (%d+)"))
+	if not reqLvl and item and item.requirements and (item.requirements.level or 0) > 0 then reqLvl = item.requirements.level end
+	-- option: only items with this level requirement or LOWER (low-level items with good rolls sell for more); off by default
+	local function addLevelOption()
+		if not reqLvl then return end
+		local on = opts.sel and opts.lvlOn or false
+		local v = opts.sel and opts.lvl or reqLvl
+		if on and v then q.query.filters.req_filters = { filters = { lvl = { max = v } } } end
+		info.options = info.options or {}
+		info.options[#info.options + 1] = { key = "lvl", on = on, value = v, label = "Level requirement at most (item needs " .. reqLvl .. ")" }
+	end
 
 	if item and (item.rarity == "UNIQUE" or item.rarity == "RELIC") and not unid then
 		q.query.name = (item.title or name1):gsub("^Foulborn%s+", "")
 		q.query.type = item.baseName
 		info.kind = "unique"
 		addModFilters(false)   -- unique rolls are off by default; tick them to price a good roll
+		addLevelOption()
 	elseif item and item.rarity ~= "UNIQUE" then
 		info.kind = "gear"
 		local slot = item.GetPrimarySlot and pcall(item.GetPrimarySlot, item) and item:GetPrimarySlot() or nil
@@ -162,6 +175,7 @@ function P.buildQuery(itemText, opts, relax)
 				if on and v then q.query.filters.misc_filters = { filters = { ilvl = { min = v } } } end
 				info.options[#info.options + 1] = { key = "ilvl", on = on, value = v, label = "Item level at least" }
 			end
+			addLevelOption()
 			if item.armourData and item.base and item.base.armour then
 				local best, key
 				for k, tk in pairs({ Armour = "ar", Evasion = "ev", EnergyShield = "es" }) do
