@@ -3,7 +3,7 @@
 An in-game overlay for **Path of Exile 2** that answers two questions about the item under your cursor:
 
 - **F2: is it an upgrade?** Compares the item against your [Path of Building](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) build using PoB's own calculation engine: DPS of every skill (minion skills too), Life / ES / Spirit / Mana, resistances after equipping, attributes, requirements you can't meet, and PoB's list of other changes. Rings show both ring slots side by side.
-- **F3: what is it worth?** Price check through the official trade site: a suggested price, the 10 cheapest similar listings in your league, editable search filters (tick mods, set minimums, base type, item level, defences) and a link to the same search on the trade site.
+- **F3: what is it worth?** Price check through the official trade site: a suggested price, the 10 cheapest similar listings in your league, editable search filters (tick mods, set minimums, base type, item level, level requirement, defences, and a *crafting base* mode that only finds items of the same rarity with no extra mods) and a link to the same search on the trade site.
 
 It runs PoB's real engine in the background, so the numbers match PoB exactly and stay current whenever PoB updates. It never changes your builds, your PoB install or the game.
 

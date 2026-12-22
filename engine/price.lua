@@ -176,6 +176,18 @@ function P.buildQuery(itemText, opts, relax)
 				info.options[#info.options + 1] = { key = "ilvl", on = on, value = v, label = "Item level at least" }
 			end
 			addLevelOption()
+			-- option: crafting base. Only items of the same rarity with no more mods than the ticked ones,
+			-- so a magic/rare with two great mods and open slots isn't priced against finished rares. Off by default.
+			if item.rarity == "MAGIC" or item.rarity == "RARE" then
+				local on = opts.sel and opts.craftOn or false
+				if on then
+					q.query.filters.type_filters = q.query.filters.type_filters or { filters = {} }
+					q.query.filters.type_filters.filters.rarity = { option = item.rarity:lower() }
+					q.query.stats[#q.query.stats + 1] = { type = "and", filters = {
+						{ id = "pseudo.pseudo_number_of_affix_mods", value = { max = info.need or 0 } } } }
+				end
+				info.options[#info.options + 1] = { key = "craft", on = on, label = "Crafting base: same rarity, no mods beyond the ticked ones" }
+			end
 			if item.armourData and item.base and item.base.armour then
 				local best, key
 				for k, tk in pairs({ Armour = "ar", Evasion = "ev", EnergyShield = "es" }) do

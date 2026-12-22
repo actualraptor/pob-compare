@@ -3,6 +3,15 @@
 All notable changes to PoB Compare. Versions follow [semantic versioning](https://semver.org): a new
 feature bumps the middle number, a fix bumps the last one.
 
+## [1.2.0] - 2026-12-22
+
+### Price check (F3)
+- New tick box "Crafting base: same rarity, no mods beyond the ticked ones": finds only items of the
+  same rarity (magic with magic, rare with rare) that have no more mods than the ones you ticked, so a
+  magic or rare item with a few great mods and open slots is priced against other crafting bases, not
+  against finished rares. Off by default; works for magic and rare items.
+- Also includes the 1.1.0 changes below (1.1.0 was never released as a download).
+
 ## [1.1.0] - 2026-12-15
 
 ### Price check (F3)

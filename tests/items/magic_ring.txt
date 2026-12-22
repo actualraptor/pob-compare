@@ -1,0 +1,12 @@
+Item Class: Rings
+Rarity: Magic
+Blazing Ruby Ring of the Lynx
+--------
+Requires: Level 60
+--------
+Item Level: 81
+--------
++27% to Fire Resistance (implicit)
+--------
+34% increased Fire Damage
++20 to Dexterity
