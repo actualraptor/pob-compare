@@ -6,7 +6,7 @@ Persistent
 SetWorkingDir A_ScriptDir
 CoordMode "Mouse", "Screen"
 
-global VERSION := "1.1.0"
+global VERSION := "1.2.0"
 global APP := "PoB Compare"
 global INI := A_ScriptDir "\settings.ini"
 global IPC := A_Temp "\PoBCompare"
@@ -464,7 +464,7 @@ ShowOverlay(resp, mx, my, needsGame := true, priceItem := "", atPos := 0) {
 				cb := g.Add("Checkbox", Format("x{1} y{2} w16 h18 {3}", x, cy + 1, t2 = "1" ? "Checked" : ""), "")
 				g.Add("Text", Format("x{1} y{2} w{3} +0x80 c{4}", x + 20, cy + 2, colW - 20 - 62, color), t4)
 				ed := 0
-				if !(kind = "O" && t1 = "base") && !(kind = "M" && t3 = "") {
+				if !(kind = "O" && (t1 = "base" || t1 = "craft")) && !(kind = "M" && t3 = "") {
 					g.SetFont("s9 norm", "Segoe UI")
 					ed := g.Add("Edit", Format("x{1} y{2} w56 h20 Number -E0x200 +Border Center", x + colW - 58, cy), t3)
 				}
