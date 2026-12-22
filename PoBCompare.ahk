@@ -6,7 +6,7 @@ Persistent
 SetWorkingDir A_ScriptDir
 CoordMode "Mouse", "Screen"
 
-global VERSION := "1.2.0"
+global VERSION := "1.2.1"
 global APP := "PoB Compare"
 global INI := A_ScriptDir "\settings.ini"
 global IPC := A_Temp "\PoBCompare"
@@ -29,7 +29,7 @@ global KeyPicker := IniRead(INI, "keys", "picker", "^F2")
 global KeyClipboard := IniRead(INI, "keys", "clipboard", "^+F2")
 global KeyPrice := IniRead(INI, "keys", "price", "F3")
 global TradeLeague := IniRead(INI, "trade", "league", "")
-global TradeStatus := IniRead(INI, "trade", "status", "available")
+global TradeStatus := IniRead(INI, "trade", "status", "securable")  ; securable = instant buyout (real prices); available = all listings
 global Quality20 := IniRead(INI, "options", "quality20", "0")
 global CloseDistance := Integer(IniRead(INI, "options", "close_distance", "150"))
 global Sticky := IniRead(INI, "options", "sticky", "1") = "1"

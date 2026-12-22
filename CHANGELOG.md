@@ -3,6 +3,26 @@
 All notable changes to PoB Compare. Versions follow [semantic versioning](https://semver.org): a new
 feature bumps the middle number, a fix bumps the last one.
 
+## [1.2.1] - 2026-12-22
+
+### Price check (F3)
+- Fixed "Unknown item base type" for items Path of Building doesn't know, like magic Tablets:
+  the base type is now read from the trade site's own item list ("Elevated Irradiated Tablet of the
+  Devoted" searches as an Irradiated Tablet), and the item's mods are matched against the trade site's
+  stat list, so they show up as tick boxes like on gear.
+- Magic tablets are compared against magic tablets with the same mods and no extra ones by default
+  (rare tablets with four mods sell for different prices). Untick "Same rarity, no mods beyond the
+  ticked ones" to compare against every rarity.
+- Tablet mods are now always recognised: the stat list comes from Path of Building's own copy of the
+  trade site's stats (no download needed), and plural forms like "Map contains 2 additional Rare Chests"
+  match "Map contains an additional Rare Chest". Items with only 1-2 mods require all of them.
+- Mod lines copied with roll ranges ("32(30-40)%") are now read correctly for these items.
+- Prices now come from **instant buyout** listings by default. Ordinary listings are full of 1 exalt
+  placeholder prices from sellers who never answer, which made many items (like Temple Tablets) look
+  worthless. If nothing is listed for instant buyout, it falls back to all listings. Set
+  `status=available` under `[trade]` in settings.ini to go back to the old behaviour.
+- Normal (plain) map items like a Temple Tablet are compared against normal ones only.
+
 ## [1.2.0] - 2026-12-22
 
 ### Price check (F3)
