@@ -1,0 +1,13 @@
+Item Class: Tablet
+Rarity: Magic
+Elevated Irradiated Tablet of the Devoted
+--------
+Adds Irradiated to a Map
+10 uses remaining
+--------
+Item Level: 79
+--------
+12% increased Experience gain in Map
+Map contains an additional Shrine
+--------
+Can be used in a personal Map Device to add modifiers to a Map.

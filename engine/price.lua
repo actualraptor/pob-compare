@@ -68,6 +68,81 @@ local function itemNameLines(itemText)
 	return cls, rarity, name1, name2
 end
 
+-- Trade site reference data (base types and stat texts), for items PoB doesn't know.
+-- Loaded once per session from /api/trade2/data/items and /data/stats.
+local tradeDataCache
+function P.loadTradeData(http)
+	if tradeDataCache then return tradeDataCache end
+	local function get(path)
+		local status, _, body = http("GET", HOST .. "api/trade2/data/" .. path, nil)
+		if status ~= 200 or not body then return nil end
+		local ok, res = pcall(dkjson.decode, body)
+		return ok and res and res.result or nil
+	end
+	-- stat texts: PoB ships a copy of the trade site's stat list (Data/TradeSiteStats.lua), so no download
+	-- is needed for them; the site is only asked if that file is missing. Base types come from the site.
+	local stats
+	local okS, local_ = pcall(LoadModule, "Data/TradeSiteStats")
+	if okS and type(local_) == "table" and #local_ > 0 then stats = local_ else stats = get("stats") end
+	local items = get("items")
+	if not stats then return nil end
+	local td = { bases = {}, stats = {} }
+	local seen = {}
+	for _, grp in ipairs(items or {}) do
+		for _, e in ipairs(grp.entries or {}) do
+			if e.type and not e.name and not seen[e.type] then seen[e.type] = true; td.bases[#td.bases + 1] = e.type end
+		end
+	end
+	table.sort(td.bases, function(a, b) return #a > #b end)
+	for _, grp in ipairs(stats or {}) do
+		if grp.id == "explicit" then
+			for _, e in ipairs(grp.entries or {}) do
+				local key = (e.text or ""):lower()
+				td.stats[key] = td.stats[key] or {}
+				table.insert(td.stats[key], e.id)
+			end
+		end
+	end
+	-- keep it for the session only when the base list arrived too; otherwise ask again next time
+	if items then tradeDataCache = td end
+	return td
+end
+
+-- longest trade base type contained in a (magic) item name
+function P.findBase(td, name)
+	if not name then return nil end
+	for _, b in ipairs(td.bases) do
+		if name == b or name:find(b, 1, true) then return b end
+	end
+end
+
+-- item text lines that match a trade explicit stat text ("12% increased X" -> "#% increased X")
+function P.matchStats(td, itemText)
+	local out = {}
+	local seenLine = {}
+	for line in (itemText:gsub("\r\n", "\n") .. "\n"):gmatch("(.-)\n") do
+		-- advanced copy (what the game puts on the clipboard) shows roll ranges: "32(30-40)%" -> "32%"
+		local l = line:gsub("%s*%((%a+)%)%s*$", ""):gsub("(%d)%(%-?[%d%.]+%-%-?[%d%.]+%)", "%1")
+		if l ~= "" and not l:find("^%-%-") and not l:find("^{") and not l:find(":") and not seenLine[l] then
+			local nums = {}
+			local key = l:gsub("%d+%.?%d*", function(n) nums[#nums + 1] = tonumber(n); return "#" end):lower()
+			local ids = td.stats[key]
+			-- "Map contains 2 additional Rare Chests" is the plural form of "Map contains an additional Rare Chest"
+			if not ids and #nums == 1 then
+				local alt = key:gsub("# additional (.-)s$", "an additional %1")
+				if alt ~= key then ids = td.stats[alt] end
+			end
+			if ids and #nums <= 2 then
+				seenLine[l] = true
+				local v = nums[1]
+				if #nums == 2 then v = (nums[1] + nums[2]) / 2 end
+				out[#out + 1] = { line = l, ids = ids, value = v }
+			end
+		end
+	end
+	return out
+end
+
 -- Build the trade query. relax = how many explicit mods may be missing.
 function P.buildQuery(itemText, opts, relax)
 	opts = opts or {}
@@ -208,10 +283,63 @@ function P.buildQuery(itemText, opts, relax)
 			end
 		end
 	else
-		-- not equipment PoB knows (currency, gems, waystones, fragments, new bases): search by name/base
+		-- not equipment PoB knows (currency, gems, waystones, tablets, fragments, new bases): search by name/base
 		info.kind = "name"
+		local td = opts.tradeData
 		if rarity == "Unique" and name2 then q.query.name = name1; q.query.type = name2
+		elseif not name2 and td and (rarity == "Magic" or rarity == "Normal") then
+			-- magic items have one name line with the base inside it ("Elevated Irradiated Tablet of the Devoted"):
+			-- use the longest known trade base type found in it
+			local base = P.findBase(td, name1)
+			q.query.type = base or name1
+			if base then info.kind = "namebase"; info.base = base end
 		else q.query.type = name2 or name1 end
+		-- a plain (normal) map item is priced against plain ones, not magic/rare ones with mods
+		if td and rarity == "Normal" and info.base then
+			q.query.filters.type_filters = { filters = { rarity = { option = "normal" } } }
+			info.normalOnly = true
+		end
+		if td and (rarity == "Magic" or rarity == "Rare") and not unid then
+			-- match the item's mod lines against the trade site's own stat texts (tablets, waystones, relics...)
+			local filters = {}
+			info.entries = {}
+			local idx = 0
+			for _, m in ipairs(P.matchStats(td, itemText)) do
+				idx = idx + 1
+				local defMin = m.value and ((m.value <= 5) and m.value or math.floor(m.value * (opts.minPct or 0.85))) or nil
+				local on, mn = true, defMin
+				if opts.sel then on = opts.sel.on[idx] == true; mn = opts.sel.min[idx] end
+				info.entries[idx] = { label = m.line, on = on, min = mn }
+				if on then
+					local function f(id) local flt = { id = id }; if mn and mn > 0 then flt.value = { min = mn } end; return flt end
+					if #m.ids == 1 then filters[#filters + 1] = f(m.ids[1])
+					else
+						local grp = { type = "count", value = { min = 1 }, filters = {} }
+						for _, id in ipairs(m.ids) do grp.filters[#grp.filters + 1] = f(id) end
+						q.query.stats[#q.query.stats + 1] = grp
+					end
+					info.mods[#info.mods + 1] = m.line
+				end
+			end
+			-- mods whose text matches several trade stats are separate groups and always required
+			local groups = #info.mods - #filters
+			-- few mods (magic tablets have 1-2): all must match; with 3+ the usual one-missing relax applies
+			local need = opts.sel and #filters or ((#info.mods >= 3) and math.max(1, #filters - (relax or 0)) or #filters)
+			if #filters > 0 then q.query.stats[1] = { type = "count", value = { min = need }, filters = filters } end
+			info.need, info.of = need + groups, #filters + groups
+			if idx > 0 then
+				info.options = {}
+				-- magic map items (tablets...) are priced against magic ones with no extra mods by default
+				local on
+				if opts.sel then on = opts.craftOn or false else on = (rarity == "Magic") end
+				if on then
+					q.query.filters.type_filters = { filters = { rarity = { option = rarity:lower() } } }
+					q.query.stats[#q.query.stats + 1] = { type = "and", filters = {
+						{ id = "pseudo.pseudo_number_of_affix_mods", value = { max = #info.mods } } } }
+				end
+				info.options[#info.options + 1] = { key = "craft", on = on, label = "Same rarity, no mods beyond the ticked ones" }
+			end
+		end
 		local gemLevel = cls and cls:find("Gem") and tonumber(itemText:match("\nLevel: (%d+)"))
 		if gemLevel then q.query.filters.misc_filters = { filters = { gem_level = { min = gemLevel } } }; info.gemLevel = gemLevel end
 	end
@@ -259,6 +387,11 @@ function P.check(itemText, opts, http)
 	local out = {}
 	local function add(...) local t = { ... } for i = 1, #t do t[i] = tostring(t[i] or ""):gsub("[\t\r\n]", " ") end out[#out + 1] = table.concat(t, "\t") end
 	local q, info = P.buildQuery(itemText, opts, opts.relax or 1)
+	if info.kind == "name" and not opts.tradeData then
+		-- PoB doesn't know this item: get the trade site's base and stat lists and build the query again
+		opts.tradeData = P.loadTradeData(http)
+		if opts.tradeData then q, info = P.buildQuery(itemText, opts, opts.relax or 1) end
+	end
 	add("H", "title", info.title or "Item")
 	if league:lower():find("ssf") or league:lower():find("solo self") then
 		add("E", "bad", "Your build is in an SSF league, which has no trade. Set [trade] league= in settings.ini.")
@@ -274,6 +407,13 @@ function P.check(itemText, opts, http)
 		local r2 = b2 and dkjson.decode(b2)
 		if not e2 and r2 and r2.result then q, info, status, body, res = q2, info2, s2, b2, r2 end
 	end
+	-- instant buyout found nothing: look at all listings instead
+	if not err and res and res.total == 0 and (q.query.status or {}).option == "securable" then
+		q.query.status.option = "available"
+		local s3, b3, e3 = request(http, "search", "POST", searchUrl, dkjson.encode(q), opts.maxWait)
+		local r3 = b3 and dkjson.decode(b3)
+		if not e3 and r3 and r3.result then status, body, res = s3, b3, r3; info.fellBack = true end
+	end
 	if err then add("E", "bad", err) return table.concat(out, "\n") end
 	if not res or status ~= 200 then
 		local msg = res and res.error and res.error.message or ("HTTP " .. tostring(status))
@@ -281,13 +421,17 @@ function P.check(itemText, opts, http)
 		return table.concat(out, "\n")
 	end
 	local link = HOST .. "trade2/search/poe2/" .. urlEncode(league) .. "/" .. tostring(res.id)
-	add("C", "title", string.format("%s  ·  %s listed", league, tostring(res.total or 0)))
+	add("C", "title", string.format("%s  ·  %s listed%s", league, tostring(res.total or 0),
+		(q.query.status.option == "securable") and " (instant buyout)" or (info.fellBack and " (no instant buyouts, all listings)" or "")))
 	if info.kind == "gear" and opts.sel then
 		add("N", "dim", string.format("Your filters: %d mod%s%s", info.of or 0, (info.of == 1) and "" or "s", info.defence and (", " .. info.defence) or ""))
 	elseif info.kind == "gear" then
 		add("N", "dim", info.of and info.of > 0 and string.format("Matching at least %d of %d mods (85%%+ of your rolls)%s", info.need, info.of, info.defence and (", " .. info.defence) or "") or "Searching by item type only")
 	elseif info.kind == "unique" then add("N", "dim", (info.of or 0) > 0 and "Same unique with your ticked rolls" or "Same unique, any rolls (tick rolls below to price a good one)")
 	elseif info.kind == "base" then add("N", "dim", "Same base, item level or higher")
+	elseif info.of and info.of > 0 then
+		add("N", "dim", string.format("%s, matching at least %d of %d mods", info.base and ("Same base (" .. info.base .. ")") or "Same name", info.need, info.of))
+	elseif info.base then add("N", "dim", "Same base (" .. info.base .. ")" .. (info.normalOnly and ", normal rarity" or ""))
 	else add("N", "dim", "Searching by name" .. (info.gemLevel and (", level " .. info.gemLevel .. "+") or "")) end
 	if (res.total or 0) == 0 or not res.result or #res.result == 0 then
 		add("V", "warn", "No similar items listed. Untick some mods or lower the minimums, then search again.")

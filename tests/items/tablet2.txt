@@ -1,0 +1,13 @@
+Item Class: Tablet
+Rarity: Magic
+Treasurer's Irradiated Tablet of the Cartographer
+--------
+Adds Irradiated to a Map
+10 uses remaining
+--------
+Item Level: 79
+--------
+Map contains 2 additional Rare Chests
+32% increased Quantity of Waystones found in Map
+--------
+Can be used in a personal Map Device to add modifiers to a Map.
